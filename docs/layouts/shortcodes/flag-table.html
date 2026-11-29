@@ -11,7 +11,7 @@
 */ -}}
 {{- $group := .Get "group" -}}
 {{- with hugo.Data.flags -}}
-<table>
+<div class="m-table-wrap"><table class="m-table">
   <thead>
     <tr><th>Flag</th><th>Type</th><th>Default</th><th>Description</th></tr>
   </thead>
@@ -27,5 +27,5 @@
     {{- end -}}
   {{- end }}
   </tbody>
-</table>
+</table></div>
 {{- end -}}

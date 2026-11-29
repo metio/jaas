@@ -92,7 +92,10 @@ curl 'http://127.0.0.1:8080/jsonnet/multi-tla?tags=prod&tags=eu-west'
 # {
 #    "count": 2,
 #    "joined": "prod, eu-west",
-#    "list": [ "prod", "eu-west" ]
+#    "list": [
+#       "prod",
+#       "eu-west"
+#    ]
 # }
 ```
 

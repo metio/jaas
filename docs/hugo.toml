@@ -25,6 +25,13 @@ ignoreFiles = ['README\.md$']
   term = ["HTML", "RSS", "ATOM"]
 
 [params]
+  # The metio project pages design of the theme: navy and peach, self-hosted
+  # Jost, IBM Plex Sans and JetBrains Mono. The theme README lists its params.
+  design = "pages"
+  # The wordmark beside the mark in the header, lowercase like the domain.
+  shortName = "jaas"
+  # The highlighted node of the hero circuit, the gold node of the jaas mark.
+  projectAccent = "gold"
   mainSections = ["get-started", "guides", "rendering", "operator", "security", "integrations", "running", "observability", "api", "reference", "comparisons", "runbooks", "contributing"]
   author = "metio.wtf"
   github = "metio/jaas"
@@ -48,6 +55,29 @@ ignoreFiles = ['README\.md$']
   description = "evaluate Jsonnet snippets on demand and return JSON"
   # Cross-project JSON-LD link (emitted as schema.org mentions on the home page).
   relatedProjects = [{ name = "stageset-controller", url = "https://stageset.projects.metio.wtf/" }]
+
+  # The home page hero: two destinations and one example, a command from
+  # /get-started/local-rendering/ with the output jaas prints for it.
+  [params.hero]
+    description = "Evaluate Jsonnet snippets on demand and return JSON, over HTTP or as a Flux artifact."
+    [[params.hero.actions]]
+      name = "Get started"
+      url = "/get-started/"
+    [[params.hero.actions]]
+      name = "API reference"
+      url = "/api/"
+    [params.hero.example]
+      title = "Render a snippet with two arguments"
+      command = "curl 'http://127.0.0.1:8080/jsonnet/multi-tla?tags=prod&tags=eu-west'"
+      lang = "json"
+      output = """{
+   "count": 2,
+   "joined": "prod, eu-west",
+   "list": [
+      "prod",
+      "eu-west"
+   ]
+}"""
 
 # Navigation. The theme renders a main-menu entry with a child list only when it
 # has children. The menu is a reader's journey — most important first — and each
