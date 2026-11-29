@@ -2,8 +2,6 @@
 title: Jsonnet-as-a-Service
 ---
 
-# Jsonnet-as-a-Service
-
 **Jsonnet-as-a-Service (JaaS)** evaluates [Jsonnet](https://jsonnet.org/) and
 returns JSON. It runs in one of two modes:
 

@@ -11,7 +11,7 @@
 */ -}}
 {{- $name := .Get "data" -}}
 {{- with index hugo.Data $name -}}
-<table>
+<div class="m-table-wrap"><table class="m-table">
   <thead>
     <tr><th>Value</th><th>Type</th><th>Default</th><th>Description</th></tr>
   </thead>
@@ -25,5 +25,5 @@
     </tr>
   {{- end }}
   </tbody>
-</table>
+</table></div>
 {{- end -}}

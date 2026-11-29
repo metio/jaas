@@ -9,7 +9,7 @@
   checkout never errors — run `hack/gen-docs-data.sh` first to populate it.
 */ -}}
 {{- with index hugo.Data "joi-images" -}}
-<table>
+<div class="m-table-wrap"><table class="m-table">
   <thead>
     <tr><th>Library</th><th>Image</th><th>Upstream</th><th>Description</th></tr>
   </thead>
@@ -23,5 +23,5 @@
     </tr>
   {{- end }}
   </tbody>
-</table>
+</table></div>
 {{- end -}}

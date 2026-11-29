@@ -14,3 +14,6 @@ CheckInternal: true
 CheckMailto: true
 # Missing alt text is a real accessibility defect — keep it failing.
 IgnoreAltMissing: false
+# An empty alt marks a decorative image (the header tile, the hero mark, the
+# icons beside "Edit this page" and "History"), so a screen reader skips it.
+IgnoreAltEmpty: true
