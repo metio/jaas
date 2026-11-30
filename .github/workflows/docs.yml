@@ -37,7 +37,7 @@ permissions:
 jobs:
   website:
     name: Website
-    uses: metio/ci/.github/workflows/hugo.yml@950bfa5db1cddb933f0aeb6e53324f100d9ec41b # 2026.11.26194834
+    uses: metio/ci/.github/workflows/hugo.yml@bcc4e29d2a3b858820c7eab6d4a7cbf39a0b351d # 2026.11.30072115
     permissions:
       contents: write
     with:

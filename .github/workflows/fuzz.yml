@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: metio/ci/breto@950bfa5db1cddb933f0aeb6e53324f100d9ec41b # 2026.11.26194834
+      - uses: metio/ci/breto@bcc4e29d2a3b858820c7eab6d4a7cbf39a0b351d # 2026.11.30072115
         with:
           registries: github:metio/toolchains
       # KUBEBUILDER_ASSETS is set by @envtest, so an

@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: metio/ci/breto@950bfa5db1cddb933f0aeb6e53324f100d9ec41b # 2026.11.26194834
+      - uses: metio/ci/breto@bcc4e29d2a3b858820c7eab6d4a7cbf39a0b351d # 2026.11.30072115
         with:
           registries: github:metio/toolchains
       - name: Vendor grafonnet and render every dashboard
@@ -90,7 +90,7 @@ jobs:
         run: |
           n=$(docker image inspect jaas-dashboard-verify:latest --format '{{ len .RootFS.Layers }}')
           [ "$n" = "1" ] || { echo "::error::dashboard image has $n layers, expected 1"; exit 1; }
-      - uses: metio/ci/breto@950bfa5db1cddb933f0aeb6e53324f100d9ec41b # 2026.11.26194834
+      - uses: metio/ci/breto@bcc4e29d2a3b858820c7eab6d4a7cbf39a0b351d # 2026.11.30072115
         with:
           registries: github:metio/toolchains
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
