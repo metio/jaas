@@ -129,7 +129,7 @@ jobs:
       id-token: write # cosign keyless sign-blob
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-      SUMS: ${{ github.event.repository.name }}_${{ needs.prepare.outputs.version }}_SHA256SUMS
+      SUMS: jaas_${{ needs.prepare.outputs.version }}_SHA256SUMS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,7 +147,7 @@ jobs:
           sha256sum ./*.tar.gz ./*.zip > "$SUMS"
       - uses: metio/ci/cosign-sign-blob@ea51f93c544bfae83c8aaa180ea6c5ff2e8da2b3 # 2026.11.29225659
         with:
-          file: dist/${{ github.event.repository.name }}_${{ needs.prepare.outputs.version }}_SHA256SUMS
+          file: dist/jaas_${{ needs.prepare.outputs.version }}_SHA256SUMS
       - id: notes
         uses: metio/ci/release-notes@ea51f93c544bfae83c8aaa180ea6c5ff2e8da2b3 # 2026.11.29225659
         with:
@@ -156,13 +156,16 @@ jobs:
       - name: Append usage and verification footer
         env:
           NOTES: ${{ steps.notes.outputs.file }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          UPGRADING: "https://jaas.projects.metio.wtf/installation/upgrading/"
+          VERIFYING: "https://jaas.projects.metio.wtf/installation/verifying-releases/"
         run: |
           cat >> "$NOTES" <<EOF
 
           ## Usage
 
-          Pull the container from \`ghcr.io/metio/jaas:${VERSION}\`.
-          See **Upgrading** — https://jaas.projects.metio.wtf/installation/upgrading/ — for any required actions on your part.
+          Pull the container from \`${IMAGE}:${VERSION}\`.
+          See **Upgrading** — ${UPGRADING} — for any required actions on your part.
 
           Prebuilt binaries are attached below:
 
@@ -172,7 +175,7 @@ jobs:
 
           ## Verify
 
-          All release artifacts are signed with cosign keyless. See **Verifying releases** — https://jaas.projects.metio.wtf/installation/verifying-releases/ — for the verification commands.
+          All release artifacts are signed with cosign keyless. See **Verifying releases** — ${VERIFYING} — for the verification commands.
           EOF
       - name: Create Release
         run: gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" dist/*.tar.gz dist/*.zip "dist/$SUMS" "dist/$SUMS.bundle"
