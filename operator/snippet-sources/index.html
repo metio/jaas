@@ -1,0 +1,197 @@
+<!doctype html><html lang=en data-accent=gold><head><meta charset=utf-8><meta content="metio.wtf" name=author><meta content="Jsonnet-as-a-Service" name=subject><meta content="evaluate Jsonnet snippets on demand and return JSON" name=description><meta name=viewport content="width=device-width,initial-scale=1"><meta property="og:site_name" content="Jsonnet-as-a-Service"><meta property="og:title" content="Snippet sources · Jsonnet-as-a-Service"><meta property="og:description" content="Where a JsonnetSnippet's Jsonnet comes from — inline files, a Flux source, a multi-snippet tree, and chained snippet output."><meta property="og:type" content="article"><meta property="og:url" content="https://jaas.projects.metio.wtf/operator/snippet-sources/"><meta property="og:locale" content="en"><meta property="og:image" content="https://jaas.projects.metio.wtf/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name=twitter:card content="summary_large_image"><meta name=twitter:title content="Snippet sources · Jsonnet-as-a-Service"><meta name=twitter:description content="Where a JsonnetSnippet's Jsonnet comes from — inline files, a Flux source, a multi-snippet tree, and chained snippet output."><meta name=twitter:image content="https://jaas.projects.metio.wtf/og-image.png"><meta name=fediverse:creator content="@sebhoss@mastodon.online"><script type=application/ld+json>{"@context":"https://schema.org","@type":"TechArticle","author":{"@type":"Organization","name":"metio.wtf"},"dateModified":"2026-07-16T19:38:04+02:00","description":"Where a JsonnetSnippet's Jsonnet comes from — inline files, a Flux source, a multi-snippet tree, and chained snippet output.","headline":"Snippet sources","isPartOf":{"@type":"WebSite","name":"Jsonnet-as-a-Service","url":"https://jaas.projects.metio.wtf/"},"mainEntityOfPage":"https://jaas.projects.metio.wtf/operator/snippet-sources/","url":"https://jaas.projects.metio.wtf/operator/snippet-sources/"}</script><script type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/","name":"Home","position":1},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/operator/","name":"Operator mode","position":2},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/operator/snippet-sources/","name":"Snippet sources","position":3}]}</script><link href=https://jaas.projects.metio.wtf/operator/snippet-sources/ rel=canonical><link href=https://jaas.projects.metio.wtf/atom.xml rel=alternate title="Jsonnet-as-a-Service Atom" type=application/atom+xml><link href=https://jaas.projects.metio.wtf/index.xml rel=alternate title="Jsonnet-as-a-Service RSS" type=application/rss+xml><link href=https://jaas.projects.metio.wtf/sitemap.xml rel=sitemap title="Jsonnet-as-a-Service Sitemap" type=application/xml><link rel=author href=https://jaas.projects.metio.wtf/humans.txt><link rel=alternate type=application/rdf+xml title=FOAF href=https://jaas.projects.metio.wtf/foaf.rdf><link rel=license href=https://creativecommons.org/publicdomain/zero/1.0/><link rel=icon href=https://jaas.projects.metio.wtf/favicon.svg type=image/svg+xml><link rel=icon href=https://jaas.projects.metio.wtf/favicon.ico sizes="48x48 32x32 16x16"><link rel=apple-touch-icon href=https://jaas.projects.metio.wtf/apple-touch-icon.png><link href=/css/pages.min.75fc0a41e722f0fd10deb35c8ce425480b3e06bc08ac76e6bc81e6e0ded67598e41327026b514698f75cc7a70f428d529616e7aa96d547596598129f029c3cdd.css integrity="sha512-dfwKQeci8P0Q3rNcjOQlSAs+BrwIrHbmvIHm4N7WdZjkEycCa1FGmPdcx6cPQo1SlhbnqpbVR1llmBKfApw83Q==" rel=stylesheet><script src=/js/pages/copy.min.3e01e1e690acdf72a814c9f81a86a71cff7c2fb8a17d6275a06e2125aab5b5e1fd07a580e6964d63db22b39aa2b48d3cc0695a4b2084012ff58f88074e37107f.js integrity="sha512-PgHh5pCs33KoFMn4GoanHP98L7ihfWJ1oG4hJaq1teH9B6WA5pZNY9sis5qitI08wGlaSyCEAS/1j4gHTjcQfw==" defer></script><title>Snippet sources · Jsonnet-as-a-Service</title></head><body><a class=m-skip href=#content>Skip to content</a><div class=m-site><header class=m-header><a class=m-wordmark href=/><img class=m-tile src=/images/logo.svg alt width=32 height=32><span>jaas</span></a><ul class=m-header__actions><li><a href=https://github.com/metio/jaas title="Source on GitHub"><img class=m-icon src=/images/github.svg alt="Source on GitHub" width=20 height=20></a></li><li><a href=/atom.xml title="Atom feed"><img class=m-icon src=/images/rss.svg alt="Atom feed" width=20 height=20></a></li></ul></header><nav class=m-nav aria-label=Documentation><div class=m-nav__groups><div class=m-nav__group><a class=m-nav__title href=/get-started/>Get started</a><ul class=m-nav__list><li><a class=m-nav__link href=/get-started/quickstart/>Quickstart</a></li><li><a class=m-nav__link href=/get-started/kubernetes/>Install on Kubernetes</a></li><li><a class=m-nav__link href=/get-started/local-rendering/>Local rendering</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/guides/>Guides</a><ul class=m-nav__list><li><a class=m-nav__link href=/guides/grafana-dashboards/>Grafana dashboards</a></li><li><a class=m-nav__link href=/guides/deploying-manifests/>Deploying manifests with StageSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/rendering/>Rendering Jsonnet</a><ul class=m-nav__list><li><a class=m-nav__link href=/rendering/rendering-endpoint/>Rendering endpoint</a></li><li><a class=m-nav__link href=/rendering/snippets-and-libraries/>Snippets and libraries</a></li><li><a class=m-nav__link href=/rendering/external-variables-and-tlas/>External variables and TLAs</a></li><li><a class=m-nav__link href=/rendering/jsonnet-libraries/>Jsonnet libraries</a></li><li><a class=m-nav__link href=/rendering/joi-images/>JOI images</a></li><li><a class=m-nav__link href=/rendering/evaluation-and-security/>Evaluation and security</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/operator/>Operator mode</a><ul class=m-nav__list><li><a class=m-nav__link href=/operator/operator-mode/>Operator mode</a></li><li><a class=m-nav__link href=/operator/snippet-sources/ aria-current=page>Snippet sources</a></li><li><a class=m-nav__link href=/operator/creating-sources/>Creating source artifacts</a></li><li><a class=m-nav__link href=/operator/storage-and-ha/>Storage and HA</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/security/>Security & multi-tenancy</a><ul class=m-nav__list><li><a class=m-nav__link href=/security/tenancy-and-rbac/>Tenancy and RBAC</a></li><li><a class=m-nav__link href=/security/admission-webhook/>Admission webhook</a></li><li><a class=m-nav__link href=/security/network-policy/>Network policy</a></li><li><a class=m-nav__link href=/security/service-mesh/>Service mesh</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/integrations/>Integrations & tooling</a><ul class=m-nav__list><li><a class=m-nav__link href=/integrations/flux-operator/>Flux Operator integration</a></li><li><a class=m-nav__link href=/integrations/claude-code/>Claude Code skill</a></li><li><a class=m-nav__link href=/integrations/mcp-server/>MCP server</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/running/>Run in production</a><ul class=m-nav__list><li><a class=m-nav__link href=/running/production/>Production</a></li><li><a class=m-nav__link href=/running/operations/>Operations</a></li><li><a class=m-nav__link href=/running/scale-and-capacity/>Scale and capacity</a></li><li><a class=m-nav__link href=/running/disaster-recovery/>Backup and disaster recovery</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/observability/>Observability</a><ul class=m-nav__list><li><a class=m-nav__link href=/observability/logging/>Logging</a></li><li><a class=m-nav__link href=/observability/tracing/>Tracing</a></li><li><a class=m-nav__link href=/observability/metrics/>Metrics</a></li><li><a class=m-nav__link href=/observability/slos/>Service level objectives</a></li><li><a class=m-nav__link href=/observability/alerting/>Alerting</a></li><li><a class=m-nav__link href=/observability/dashboard/>Dashboard</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/api/>API</a><ul class=m-nav__list><li><a class=m-nav__link href=/api/jsonnetsnippet/>JsonnetSnippet</a></li><li><a class=m-nav__link href=/api/jsonnetlibrary/>JsonnetLibrary</a></li><li><a class=m-nav__link href=/api/externalartifact/>ExternalArtifact output</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/reference/>Reference</a><ul class=m-nav__list><li><a class=m-nav__link href=/reference/configuration/>Configuration reference</a></li><li><a class=m-nav__link href=/reference/helm-values/>Helm chart values</a></li><li><a class=m-nav__link href=/reference/verifying-releases/>Verifying releases</a></li><li><a class=m-nav__link href=/reference/upgrading/>Upgrading</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/comparisons/>Comparisons</a><ul class=m-nav__list><li><a class=m-nav__link href=/comparisons/tanka/>vs Tanka</a></li><li><a class=m-nav__link href=/comparisons/grafana-operator/>vs grafana-operator</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-cli/>vs the jsonnet CLI</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-controller/>vs jsonnet-controller</a></li><li><a class=m-nav__link href=/comparisons/flux-operator/>vs Flux Operator ResourceSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/runbooks/>Runbooks</a></div><div class=m-nav__group><a class=m-nav__title href=/contributing/>Contributing</a><ul class=m-nav__list><li><a class=m-nav__link href=/contributing/building/>Building and testing</a></li><li><a class=m-nav__link href=/contributing/ci-and-release/>CI and releases</a></li></ul></div></div></nav><main id=content><header class=m-page-header><div class=m-page-header__section><a href=/operator/>Operator mode</a></div><h1>Snippet sources</h1><div class=m-page-header__meta><span>Last changed <time datetime=2026-07-16>2026-07-16</time></span>
+<a href=https://github.com/metio/jaas/edit/main/docs/content/operator/snippet-sources.md><img class=m-icon src=/images/pencil.svg alt width=14 height=14>Edit this page</a>
+<a href=https://github.com/metio/jaas/commits/main/docs/content/operator/snippet-sources.md><img class=m-icon src=/images/history.svg alt width=14 height=14>History</a>
+<span>Tags: <a href=/tags/chaining/>chaining</a>, <a href=/tags/operator/>operator</a>, <a href=/tags/sources/>sources</a></span></div></header><div class=m-prose><p>A <code>JsonnetSnippet</code> declares exactly one source for its Jsonnet bytes: either
+inline <code>spec.files</code> or a <code>spec.sourceRef</code> pointing at a Flux source. Admission
+rejects a snippet that sets both or neither. The operator resolves the source
+into an in-memory file tree, evaluates <code>spec.entryFile</code> within it, and publishes
+the result.</p><h2 id=inline-files>Inline files</h2><p><code>spec.files</code> is a map of filename to Jsonnet source. The operator evaluates the
+entry file (<code>spec.entryFile</code>, default <code>main.jsonnet</code>) against the rest of the
+map. This is the simplest source — the snippet is self-contained, with no
+external dependency to fetch:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>hello-world</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>hello-world-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>main.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>files</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>main.jsonnet</span><span class=p>:</span><span class=w> </span><span class=p>|</span><span class=sd>
+</span></span></span><span class=line><span class=cl><span class=sd>      {
+</span></span></span><span class=line><span class=cl><span class=sd>        greeting: &#39;hello&#39;,
+</span></span></span><span class=line><span class=cl><span class=sd>        recipient: std.extVar(&#39;audience&#39;),
+</span></span></span><span class=line><span class=cl><span class=sd>      }</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>externalVariables</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>audience</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>value</span><span class=p>:</span><span class=w> </span><span class=l>world</span><span class=w>
+</span></span></span></code></pre></div><h2 id=a-flux-source>A Flux source</h2><p><code>spec.sourceRef</code> points at a Flux source CR whose artifact tarball the operator
+fetches and extracts into the snippet&rsquo;s file tree. The <code>kind</code> is one of
+<code>GitRepository</code>, <code>OCIRepository</code>, <code>Bucket</code>, or <code>ExternalArtifact</code> — see Flux&rsquo;s
+<a href=https://fluxcd.io/>source-controller documentation</a>
+for how each source CR
+publishes its artifact.</p><p>When the referenced source republishes — a new commit lands on the
+<code>GitRepository</code>, a new tag pushes to the <code>OCIRepository</code> — the operator&rsquo;s watch
+on Flux source kinds re-queues the snippet and re-renders it. No <code>spec.interval</code>
+is required for this; the watch is event-driven.</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>source.toolkit.fluxcd.io/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>GitRepository</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-source</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>interval</span><span class=p>:</span><span class=w> </span><span class=l>5m</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>url</span><span class=p>:</span><span class=w> </span><span class=l>https://github.com/example-org/grafana-dashboards</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>ref</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>branch</span><span class=p>:</span><span class=w> </span><span class=l>main</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nn>---</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>api-latency-dashboard</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>dashboards/api-latency.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>sourceRef</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>GitRepository</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-source</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>path</span><span class=p>:</span><span class=w> </span><span class=l>dashboards/</span><span class=w>
+</span></span></span></code></pre></div><p><code>spec.sourceRef.path</code> narrows extraction to a subdirectory of the artifact&rsquo;s
+tarball. Empty means the whole tree. The tenant ServiceAccount needs <code>get</code> on
+the referenced source kind — see <a href=/security/tenancy-and-rbac/>Tenancy and RBAC</a>
+.</p><h3 id=the-entry-file-and-multi-snippet-trees>The entry file and multi-snippet trees</h3><p><code>spec.entryFile</code> names the file — relative to the resolved source root — that
+go-jsonnet evaluates. It defaults to <code>main.jsonnet</code>. The field is restricted to
+relative <code>[A-Za-z0-9._/-]+</code> paths with no <code>..</code> segments, so it cannot traverse
+out of the extracted tree.</p><p>One Flux source often carries many snippets. A shared dashboards repository, for
+example, holds one <code>.jsonnet</code> file per dashboard. Rather than one source per
+dashboard, point several <code>JsonnetSnippet</code> resources at the same <code>GitRepository</code>
+and give each a different <code>entryFile</code>:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>api-latency-dashboard</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>dashboards/api-latency.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>sourceRef</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>GitRepository</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-source</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nn>---</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>error-budget-dashboard</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>dashboards/error-budget.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>sourceRef</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>GitRepository</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-source</span><span class=w>
+</span></span></span></code></pre></div><p>Both snippets share the source fetch and re-render together when the repository
+republishes, but each publishes its own <code>ExternalArtifact</code> from its own entry
+file.</p><h2 id=chaining-snippets>Chaining snippets</h2><p>A <code>JsonnetSnippet</code> can source from the <code>ExternalArtifact</code> another snippet
+publishes. This composes a pipeline of renders: snippet A evaluates and
+publishes its JSON, and snippet B takes that JSON as its input, transforms it,
+and publishes a second artifact. A downstream consumer deploys only the final
+artifact.</p><p>Chaining works because the <code>ExternalArtifact</code> is a Flux source like any other.
+Snippet B sets <code>spec.sourceRef</code> with <code>kind: ExternalArtifact</code> and <code>name</code> pointing
+at the producing snippet — an <code>ExternalArtifact</code> is published under the producing
+<code>JsonnetSnippet</code>&rsquo;s name. The operator fetches A&rsquo;s artifact tarball into B&rsquo;s file
+tree. In the default <code>rendered</code> output mode that tarball holds a single
+<code>rendered.json</code>, so snippet B sets <code>entryFile: rendered.json</code> to evaluate A&rsquo;s
+output. Because JSON is valid Jsonnet, B&rsquo;s entry file can extend the imported
+object directly:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=c># Snippet A renders a shared config blob other snippets consume.</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>base-config</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>chained-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>main.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>files</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>main.jsonnet</span><span class=p>:</span><span class=w> </span><span class=p>|</span><span class=sd>
+</span></span></span><span class=line><span class=cl><span class=sd>      {
+</span></span></span><span class=line><span class=cl><span class=sd>        cluster: &#39;prod&#39;,
+</span></span></span><span class=line><span class=cl><span class=sd>        region: &#39;eu-west-1&#39;,
+</span></span></span><span class=line><span class=cl><span class=sd>        retentionDays: 30,
+</span></span></span><span class=line><span class=cl><span class=sd>      }</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nn>---</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=c># Snippet B sources from base-config&#39;s ExternalArtifact and extends it.</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>derived-config</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>chained-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>rendered.json</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>sourceRef</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>ExternalArtifact</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>base-config</span><span class=w>
+</span></span></span></code></pre></div><p><code>derived-config</code> re-emits <code>base-config</code>&rsquo;s rendered JSON as its own artifact. The
+operator&rsquo;s watch on <code>ExternalArtifact</code> updates re-queues <code>derived-config</code>
+whenever <code>base-config</code> republishes, so the pipeline stays current end to end.</p><h3 id=source-variant>Source variant</h3><p>The rendered variant above passes evaluated JSON downstream. The source variant
+passes raw Jsonnet downstream instead, for snippet B to re-evaluate itself.</p><p>Snippet A sets <code>spec.output: source</code>, so its <code>ExternalArtifact</code> carries A&rsquo;s raw
+<code>.jsonnet</code> / <code>.libsonnet</code> files rather than the evaluated JSON. Snippet B points
+<code>spec.sourceRef</code> at A&rsquo;s <code>ExternalArtifact</code> and imports A&rsquo;s files as Jsonnet,
+re-evaluating them with B&rsquo;s own external variables, TLAs, and libraries. A
+becomes a source that the pipeline produces dynamically rather than one an
+operator authors by hand:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=c># Snippet A publishes its raw Jsonnet, not its evaluated output.</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboard-template</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>chained-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>output</span><span class=p>:</span><span class=w> </span><span class=l>source</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>main.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>files</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>main.jsonnet</span><span class=p>:</span><span class=w> </span><span class=p>|</span><span class=sd>
+</span></span></span><span class=line><span class=cl><span class=sd>      function(env=&#39;dev&#39;) {
+</span></span></span><span class=line><span class=cl><span class=sd>        title: &#39;API latency — &#39; + env,
+</span></span></span><span class=line><span class=cl><span class=sd>        refresh: if env == &#39;prod&#39; then &#39;30s&#39; else &#39;5m&#39;,
+</span></span></span><span class=line><span class=cl><span class=sd>      }</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nn>---</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=c># Snippet B sources A&#39;s raw Jsonnet and re-evaluates it with its own TLAs.</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboard-prod</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>chained-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>entryFile</span><span class=p>:</span><span class=w> </span><span class=l>main.jsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>sourceRef</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>ExternalArtifact</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>dashboard-template</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>tlas</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>env</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>value</span><span class=p>:</span><span class=w> </span><span class=l>prod</span><span class=w>
+</span></span></span></code></pre></div><p>Because A published <code>source</code> output, B&rsquo;s <code>sourceRef</code> extracts A&rsquo;s raw
+<code>main.jsonnet</code> into B&rsquo;s file tree, and B evaluates it as the entry file with
+<code>env=prod</code> supplied as a TLA. When A&rsquo;s template changes, A republishes and the
+<code>ExternalArtifact</code> watch re-renders B against the new Jsonnet.</p><p>Choose between the two by what the downstream snippet needs: rendered chaining
+passes JSON data downstream; source chaining passes Jsonnet to be re-evaluated
+downstream. For when to reach for a <code>source</code>-output snippet instead of a
+<code>JsonnetLibrary</code>, see
+<a href=/rendering/jsonnet-libraries/#jsonnetlibrary-vs-a-source-output-snippet>JsonnetLibrary vs a source-output snippet</a>
+.</p><p>The tenant ServiceAccount needs <code>get</code> on
+<code>externalartifacts.source.toolkit.fluxcd.io</code> for both variants; see
+<a href=/security/tenancy-and-rbac/>Tenancy and RBAC</a>
+.</p><h3 id=cycle-detection>Cycle detection</h3><p>A snippet cannot transitively depend on itself. The operator walks the
+dependency graph — <code>spec.sourceRef</code> edges to <code>ExternalArtifact</code>s and their
+producing snippets, plus <code>spec.libraries</code> edges through <code>JsonnetLibrary</code>
+<code>sourceRef</code>s — at reconcile time, before any tenant work. If the walk revisits
+the snippet it started from, the operator refuses to publish and reports
+<code>Ready=False</code> with reason <code>DependencyCycle</code>. This catches a chain that feeds
+back into itself directly or through a library, so a cycle surfaces as a clear
+status condition rather than an endless re-render loop.</p><h2 id=related-pages>Related pages</h2><ul><li><a href=/rendering/jsonnet-libraries/>Jsonnet libraries</a>
+— reusable <code>.libsonnet</code> files
+referenced via <code>spec.libraries</code>.</li><li><a href=/security/tenancy-and-rbac/>Tenancy and RBAC</a>
+— the verbs the tenant
+ServiceAccount needs for each source kind.</li></ul></div></main><footer class=m-footer><p xmlns:dct=http://purl.org/dc/terms/><span property="dct:publisher">metio.wtf</span> has waived all copyright and related or neighboring rights to
+<span property="dct:title">jaas.projects.metio.wtf</span> under
+<a rel=license href=https://creativecommons.org/publicdomain/zero/1.0/>CC0-1.0</a>.</p><ul class=m-footer__links><li><a href=/llms.txt>llms.txt</a></li><li><a href=/llms-full.txt>llms-full.txt</a></li><li><a href=/atom.xml>Atom</a></li><li><a href=/index.xml>RSS</a></li></ul></footer></div></body></html>

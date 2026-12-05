@@ -1,0 +1,146 @@
+<!doctype html><html lang=en data-accent=gold><head><meta charset=utf-8><meta content="metio.wtf" name=author><meta content="Jsonnet-as-a-Service" name=subject><meta content="evaluate Jsonnet snippets on demand and return JSON" name=description><meta name=viewport content="width=device-width,initial-scale=1"><meta property="og:site_name" content="Jsonnet-as-a-Service"><meta property="og:title" content="Deploying manifests with StageSet · Jsonnet-as-a-Service"><meta property="og:description" content="Render Kubernetes manifests in Jsonnet, publish them as an ExternalArtifact, and hand them to stageset-controller for a gated rollout."><meta property="og:type" content="article"><meta property="og:url" content="https://jaas.projects.metio.wtf/guides/deploying-manifests/"><meta property="og:locale" content="en"><meta property="og:image" content="https://jaas.projects.metio.wtf/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name=twitter:card content="summary_large_image"><meta name=twitter:title content="Deploying manifests with StageSet · Jsonnet-as-a-Service"><meta name=twitter:description content="Render Kubernetes manifests in Jsonnet, publish them as an ExternalArtifact, and hand them to stageset-controller for a gated rollout."><meta name=twitter:image content="https://jaas.projects.metio.wtf/og-image.png"><meta name=fediverse:creator content="@sebhoss@mastodon.online"><script type=application/ld+json>{"@context":"https://schema.org","@type":"TechArticle","author":{"@type":"Organization","name":"metio.wtf"},"dateModified":"2026-07-16T19:38:04+02:00","description":"Render Kubernetes manifests in Jsonnet, publish them as an ExternalArtifact, and hand them to stageset-controller for a gated rollout.","headline":"Deploying manifests with StageSet","isPartOf":{"@type":"WebSite","name":"Jsonnet-as-a-Service","url":"https://jaas.projects.metio.wtf/"},"mainEntityOfPage":"https://jaas.projects.metio.wtf/guides/deploying-manifests/","url":"https://jaas.projects.metio.wtf/guides/deploying-manifests/"}</script><script type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/","name":"Home","position":1},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/guides/","name":"Guides","position":2},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/guides/deploying-manifests/","name":"Deploying manifests with StageSet","position":3}]}</script><link href=https://jaas.projects.metio.wtf/guides/deploying-manifests/ rel=canonical><link href=https://jaas.projects.metio.wtf/atom.xml rel=alternate title="Jsonnet-as-a-Service Atom" type=application/atom+xml><link href=https://jaas.projects.metio.wtf/index.xml rel=alternate title="Jsonnet-as-a-Service RSS" type=application/rss+xml><link href=https://jaas.projects.metio.wtf/sitemap.xml rel=sitemap title="Jsonnet-as-a-Service Sitemap" type=application/xml><link rel=author href=https://jaas.projects.metio.wtf/humans.txt><link rel=alternate type=application/rdf+xml title=FOAF href=https://jaas.projects.metio.wtf/foaf.rdf><link rel=license href=https://creativecommons.org/publicdomain/zero/1.0/><link rel=icon href=https://jaas.projects.metio.wtf/favicon.svg type=image/svg+xml><link rel=icon href=https://jaas.projects.metio.wtf/favicon.ico sizes="48x48 32x32 16x16"><link rel=apple-touch-icon href=https://jaas.projects.metio.wtf/apple-touch-icon.png><link href=/css/pages.min.75fc0a41e722f0fd10deb35c8ce425480b3e06bc08ac76e6bc81e6e0ded67598e41327026b514698f75cc7a70f428d529616e7aa96d547596598129f029c3cdd.css integrity="sha512-dfwKQeci8P0Q3rNcjOQlSAs+BrwIrHbmvIHm4N7WdZjkEycCa1FGmPdcx6cPQo1SlhbnqpbVR1llmBKfApw83Q==" rel=stylesheet><script src=/js/pages/copy.min.3e01e1e690acdf72a814c9f81a86a71cff7c2fb8a17d6275a06e2125aab5b5e1fd07a580e6964d63db22b39aa2b48d3cc0695a4b2084012ff58f88074e37107f.js integrity="sha512-PgHh5pCs33KoFMn4GoanHP98L7ihfWJ1oG4hJaq1teH9B6WA5pZNY9sis5qitI08wGlaSyCEAS/1j4gHTjcQfw==" defer></script><title>Deploying manifests with StageSet · Jsonnet-as-a-Service</title></head><body><a class=m-skip href=#content>Skip to content</a><div class=m-site><header class=m-header><a class=m-wordmark href=/><img class=m-tile src=/images/logo.svg alt width=32 height=32><span>jaas</span></a><ul class=m-header__actions><li><a href=https://github.com/metio/jaas title="Source on GitHub"><img class=m-icon src=/images/github.svg alt="Source on GitHub" width=20 height=20></a></li><li><a href=/atom.xml title="Atom feed"><img class=m-icon src=/images/rss.svg alt="Atom feed" width=20 height=20></a></li></ul></header><nav class=m-nav aria-label=Documentation><div class=m-nav__groups><div class=m-nav__group><a class=m-nav__title href=/get-started/>Get started</a><ul class=m-nav__list><li><a class=m-nav__link href=/get-started/quickstart/>Quickstart</a></li><li><a class=m-nav__link href=/get-started/kubernetes/>Install on Kubernetes</a></li><li><a class=m-nav__link href=/get-started/local-rendering/>Local rendering</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/guides/>Guides</a><ul class=m-nav__list><li><a class=m-nav__link href=/guides/grafana-dashboards/>Grafana dashboards</a></li><li><a class=m-nav__link href=/guides/deploying-manifests/ aria-current=page>Deploying manifests with StageSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/rendering/>Rendering Jsonnet</a><ul class=m-nav__list><li><a class=m-nav__link href=/rendering/rendering-endpoint/>Rendering endpoint</a></li><li><a class=m-nav__link href=/rendering/snippets-and-libraries/>Snippets and libraries</a></li><li><a class=m-nav__link href=/rendering/external-variables-and-tlas/>External variables and TLAs</a></li><li><a class=m-nav__link href=/rendering/jsonnet-libraries/>Jsonnet libraries</a></li><li><a class=m-nav__link href=/rendering/joi-images/>JOI images</a></li><li><a class=m-nav__link href=/rendering/evaluation-and-security/>Evaluation and security</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/operator/>Operator mode</a><ul class=m-nav__list><li><a class=m-nav__link href=/operator/operator-mode/>Operator mode</a></li><li><a class=m-nav__link href=/operator/snippet-sources/>Snippet sources</a></li><li><a class=m-nav__link href=/operator/creating-sources/>Creating source artifacts</a></li><li><a class=m-nav__link href=/operator/storage-and-ha/>Storage and HA</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/security/>Security & multi-tenancy</a><ul class=m-nav__list><li><a class=m-nav__link href=/security/tenancy-and-rbac/>Tenancy and RBAC</a></li><li><a class=m-nav__link href=/security/admission-webhook/>Admission webhook</a></li><li><a class=m-nav__link href=/security/network-policy/>Network policy</a></li><li><a class=m-nav__link href=/security/service-mesh/>Service mesh</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/integrations/>Integrations & tooling</a><ul class=m-nav__list><li><a class=m-nav__link href=/integrations/flux-operator/>Flux Operator integration</a></li><li><a class=m-nav__link href=/integrations/claude-code/>Claude Code skill</a></li><li><a class=m-nav__link href=/integrations/mcp-server/>MCP server</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/running/>Run in production</a><ul class=m-nav__list><li><a class=m-nav__link href=/running/production/>Production</a></li><li><a class=m-nav__link href=/running/operations/>Operations</a></li><li><a class=m-nav__link href=/running/scale-and-capacity/>Scale and capacity</a></li><li><a class=m-nav__link href=/running/disaster-recovery/>Backup and disaster recovery</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/observability/>Observability</a><ul class=m-nav__list><li><a class=m-nav__link href=/observability/logging/>Logging</a></li><li><a class=m-nav__link href=/observability/tracing/>Tracing</a></li><li><a class=m-nav__link href=/observability/metrics/>Metrics</a></li><li><a class=m-nav__link href=/observability/slos/>Service level objectives</a></li><li><a class=m-nav__link href=/observability/alerting/>Alerting</a></li><li><a class=m-nav__link href=/observability/dashboard/>Dashboard</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/api/>API</a><ul class=m-nav__list><li><a class=m-nav__link href=/api/jsonnetsnippet/>JsonnetSnippet</a></li><li><a class=m-nav__link href=/api/jsonnetlibrary/>JsonnetLibrary</a></li><li><a class=m-nav__link href=/api/externalartifact/>ExternalArtifact output</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/reference/>Reference</a><ul class=m-nav__list><li><a class=m-nav__link href=/reference/configuration/>Configuration reference</a></li><li><a class=m-nav__link href=/reference/helm-values/>Helm chart values</a></li><li><a class=m-nav__link href=/reference/verifying-releases/>Verifying releases</a></li><li><a class=m-nav__link href=/reference/upgrading/>Upgrading</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/comparisons/>Comparisons</a><ul class=m-nav__list><li><a class=m-nav__link href=/comparisons/tanka/>vs Tanka</a></li><li><a class=m-nav__link href=/comparisons/grafana-operator/>vs grafana-operator</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-cli/>vs the jsonnet CLI</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-controller/>vs jsonnet-controller</a></li><li><a class=m-nav__link href=/comparisons/flux-operator/>vs Flux Operator ResourceSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/runbooks/>Runbooks</a></div><div class=m-nav__group><a class=m-nav__title href=/contributing/>Contributing</a><ul class=m-nav__list><li><a class=m-nav__link href=/contributing/building/>Building and testing</a></li><li><a class=m-nav__link href=/contributing/ci-and-release/>CI and releases</a></li></ul></div></div></nav><main id=content><header class=m-page-header><div class=m-page-header__section><a href=/guides/>Guides</a></div><h1>Deploying manifests with StageSet</h1><div class=m-page-header__meta><span>Last changed <time datetime=2026-07-16>2026-07-16</time></span>
+<a href=https://github.com/metio/jaas/edit/main/docs/content/guides/deploying-manifests.md><img class=m-icon src=/images/pencil.svg alt width=14 height=14>Edit this page</a>
+<a href=https://github.com/metio/jaas/commits/main/docs/content/guides/deploying-manifests.md><img class=m-icon src=/images/history.svg alt width=14 height=14>History</a>
+<span>Tags: <a href=/tags/externalartifact/>externalartifact</a>, <a href=/tags/manifests/>manifests</a>, <a href=/tags/stageset/>stageset</a></span></div></header><div class=m-prose><p>JaaS pairs with <a href=https://stageset.projects.metio.wtf/>stageset-controller</a>
+to
+deploy Kubernetes manifests as code: you author the manifests in Jsonnet, the
+JaaS operator renders and publishes them as a Flux <code>ExternalArtifact</code>, and
+stageset-controller rolls that artifact out across ordered, gated stages.</p><p>This tutorial covers the JaaS side — authoring the manifests with top-level
+arguments and external variables, and publishing the rendered JSON. For the
+rollout side (the <code>StageSet</code> resource, its stages, gates, and actions), see the
+links at the end.</p><h2 id=prerequisites>Prerequisites</h2><ul><li>The JaaS operator installed and a tenant ServiceAccount granted the
+<code>externalartifacts</code> write verbs. The <a href=/get-started/quickstart/>Quickstart</a>
+covers both.</li><li>stageset-controller installed, if you intend to follow the handoff section and
+roll the manifests out.</li></ul><p>This tutorial uses the namespace <code>default</code> and the tenant ServiceAccount
+<code>manifests-tenant</code>.</p><h2 id=step-1--grant-the-tenant-serviceaccount-its-verbs>Step 1 — Grant the tenant ServiceAccount its verbs</h2><p>The snippet publishes an <code>ExternalArtifact</code>, so the tenant needs the
+<code>externalartifacts</code> write verbs:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>cat <span class=s>&lt;&lt;EOF | kubectl apply -f -
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: ServiceAccount
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  name: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>---
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: rbac.authorization.k8s.io/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: Role
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>  name: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>rules:
+</span></span></span><span class=line><span class=cl><span class=s>  - apiGroups: [source.toolkit.fluxcd.io]
+</span></span></span><span class=line><span class=cl><span class=s>    resources: [externalartifacts]
+</span></span></span><span class=line><span class=cl><span class=s>    verbs: [get, create, update, patch]
+</span></span></span><span class=line><span class=cl><span class=s>---
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: rbac.authorization.k8s.io/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: RoleBinding
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>  name: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>subjects:
+</span></span></span><span class=line><span class=cl><span class=s>  - kind: ServiceAccount
+</span></span></span><span class=line><span class=cl><span class=s>    name: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>    namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>roleRef:
+</span></span></span><span class=line><span class=cl><span class=s>  apiGroup: rbac.authorization.k8s.io
+</span></span></span><span class=line><span class=cl><span class=s>  kind: Role
+</span></span></span><span class=line><span class=cl><span class=s>  name: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>EOF</span>
+</span></span></code></pre></div><p>Verify the ServiceAccount and binding:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default get serviceaccount manifests-tenant
+</span></span><span class=line><span class=cl>kubectl --namespace default get rolebinding manifests-tenant
+</span></span></code></pre></div><h2 id=step-2--author-and-apply-the-manifest-snippet>Step 2 — Author and apply the manifest snippet</h2><p>The snippet renders a <code>List</code> of a <code>Deployment</code> and a <code>Service</code> from top-level
+arguments (<code>spec.tlas</code>) and an external variable (<code>spec.externalVariables</code>). A
+single-value TLA arrives as a string; the snippet parses the replica count with
+<code>std.parseInt</code>. <code>spec.output</code> stays at its default <code>rendered</code> so the artifact
+carries the evaluated manifest JSON:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>cat <span class=s>&lt;&lt;EOF | kubectl apply -f -
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: jaas.metio.wtf/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: JsonnetSnippet
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  name: web-app
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>spec:
+</span></span></span><span class=line><span class=cl><span class=s>  serviceAccountName: manifests-tenant
+</span></span></span><span class=line><span class=cl><span class=s>  output: rendered
+</span></span></span><span class=line><span class=cl><span class=s>  files:
+</span></span></span><span class=line><span class=cl><span class=s>    main.jsonnet: |
+</span></span></span><span class=line><span class=cl><span class=s>      function(name=&#39;web&#39;, replicas=2)
+</span></span></span><span class=line><span class=cl><span class=s>        local image = std.extVar(&#39;image&#39;);
+</span></span></span><span class=line><span class=cl><span class=s>        local labels = { &#39;app.kubernetes.io/name&#39;: name };
+</span></span></span><span class=line><span class=cl><span class=s>        {
+</span></span></span><span class=line><span class=cl><span class=s>          apiVersion: &#39;v1&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>          kind: &#39;List&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>          items: [
+</span></span></span><span class=line><span class=cl><span class=s>            {
+</span></span></span><span class=line><span class=cl><span class=s>              apiVersion: &#39;apps/v1&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>              kind: &#39;Deployment&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>              metadata: { name: name, labels: labels },
+</span></span></span><span class=line><span class=cl><span class=s>              spec: {
+</span></span></span><span class=line><span class=cl><span class=s>                replicas: replicas,
+</span></span></span><span class=line><span class=cl><span class=s>                selector: { matchLabels: labels },
+</span></span></span><span class=line><span class=cl><span class=s>                template: {
+</span></span></span><span class=line><span class=cl><span class=s>                  metadata: { labels: labels },
+</span></span></span><span class=line><span class=cl><span class=s>                  spec: {
+</span></span></span><span class=line><span class=cl><span class=s>                    containers: [{
+</span></span></span><span class=line><span class=cl><span class=s>                      name: name,
+</span></span></span><span class=line><span class=cl><span class=s>                      image: image,
+</span></span></span><span class=line><span class=cl><span class=s>                      ports: [{ containerPort: 8080 }],
+</span></span></span><span class=line><span class=cl><span class=s>                    }],
+</span></span></span><span class=line><span class=cl><span class=s>                  },
+</span></span></span><span class=line><span class=cl><span class=s>                },
+</span></span></span><span class=line><span class=cl><span class=s>              },
+</span></span></span><span class=line><span class=cl><span class=s>            },
+</span></span></span><span class=line><span class=cl><span class=s>            {
+</span></span></span><span class=line><span class=cl><span class=s>              apiVersion: &#39;v1&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>              kind: &#39;Service&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>              metadata: { name: name, labels: labels },
+</span></span></span><span class=line><span class=cl><span class=s>              spec: {
+</span></span></span><span class=line><span class=cl><span class=s>                selector: labels,
+</span></span></span><span class=line><span class=cl><span class=s>                ports: [{ port: 80, targetPort: 8080 }],
+</span></span></span><span class=line><span class=cl><span class=s>              },
+</span></span></span><span class=line><span class=cl><span class=s>            },
+</span></span></span><span class=line><span class=cl><span class=s>          ],
+</span></span></span><span class=line><span class=cl><span class=s>        }
+</span></span></span><span class=line><span class=cl><span class=s>  tlas:
+</span></span></span><span class=line><span class=cl><span class=s>    - name: name
+</span></span></span><span class=line><span class=cl><span class=s>      value: web
+</span></span></span><span class=line><span class=cl><span class=s>    - name: replicas
+</span></span></span><span class=line><span class=cl><span class=s>      value: &#34;3&#34;
+</span></span></span><span class=line><span class=cl><span class=s>      code: true
+</span></span></span><span class=line><span class=cl><span class=s>  externalVariables:
+</span></span></span><span class=line><span class=cl><span class=s>    - name: image
+</span></span></span><span class=line><span class=cl><span class=s>      value: &#34;ghcr.io/example/web:1.4.0&#34;
+</span></span></span><span class=line><span class=cl><span class=s>EOF</span>
+</span></span></code></pre></div><p><code>spec.tlas</code> binds the arguments of the snippet&rsquo;s outermost function, and
+<code>spec.externalVariables</code> seeds its <code>std.extVar</code> lookups. Both are lists of
+named entries, and both bind the value as a string by default — which is why
+<code>replicas</code> sets <code>code: true</code>: the value is parsed as Jsonnet source, so the
+snippet receives the number <code>3</code> and <code>spec.replicas</code> is a valid integer. Without
+it the field would render as the string <code>"3"</code> and the apiserver would reject the
+Deployment.</p><h2 id=step-3--confirm-the-manifests-rendered>Step 3 — Confirm the manifests rendered</h2><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default get jsonnetsnippet web-app
+</span></span><span class=line><span class=cl><span class=c1># NAME      READY   URL                                                                                     AGE</span>
+</span></span><span class=line><span class=cl><span class=c1># web-app   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/web-app/&lt;sha256&gt;.tar.gz  5s</span>
+</span></span></code></pre></div><p>If <code>READY</code> is <code>False</code>, describe the snippet — the Ready condition&rsquo;s <code>Reason</code> and
+<code>Message</code> name the cause:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default describe jsonnetsnippet web-app
+</span></span></code></pre></div><h2 id=step-4--inspect-the-published-manifests>Step 4 — Inspect the published manifests</h2><p>Fetch the artifact from a one-shot pod to see the rendered manifests:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl><span class=nv>URL</span><span class=o>=</span><span class=k>$(</span>kubectl --namespace default get jsonnetsnippet web-app -o <span class=nv>jsonpath</span><span class=o>=</span><span class=s1>&#39;{.status.artifactURL}&#39;</span><span class=k>)</span>
+</span></span><span class=line><span class=cl>kubectl run --rm -i --restart<span class=o>=</span>Never --image<span class=o>=</span>docker.io/curlimages/curl:8.10.1 fetch -- <span class=se>\
+</span></span></span><span class=line><span class=cl>    sh -c <span class=s2>&#34;curl -fsSL &#39;</span><span class=nv>$URL</span><span class=s2>&#39; | tar -xzO rendered.json&#34;</span>
+</span></span><span class=line><span class=cl><span class=c1># {</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;apiVersion&#34;: &#34;v1&#34;,</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;kind&#34;: &#34;List&#34;,</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;items&#34;: [ { &#34;kind&#34;: &#34;Deployment&#34;, ... }, { &#34;kind&#34;: &#34;Service&#34;, ... } ]</span>
+</span></span><span class=line><span class=cl><span class=c1># }</span>
+</span></span></code></pre></div><p><code>rendered.json</code> is the manifest set a Flux consumer applies to the cluster.</p><h2 id=handoff-roll-the-manifests-out-with-stageset>Handoff: roll the manifests out with StageSet</h2><p>The published <code>ExternalArtifact</code> is now ready for a Flux consumer. A consumer
+references it in one of two ways:</p><ul><li><strong>Directly</strong> — name the <code>ExternalArtifact</code> (which shares the snippet&rsquo;s name and
+namespace) in a <code>sourceRef</code>.</li><li><strong>Producer-aware</strong> — name the producing <code>JsonnetSnippet</code> and let the consumer
+resolve it to the <code>ExternalArtifact</code>. JaaS writes a three-field back-pointer
+(<code>apiVersion</code>, <code>kind</code>, <code>name</code>) under the artifact&rsquo;s <code>spec.sourceRef</code> for this,
+which is the contract producer-aware resolvers match on.</li></ul><p>stageset-controller consumes the published artifact the producer-aware way and
+rolls it out across ordered, gated stages. The <code>StageSet</code> resource, its stages,
+gates, and actions live on the stageset-controller documentation:</p><ul><li><strong>stageset-controller producer-aware sources guide:</strong>
+<a href=https://stageset.projects.metio.wtf/rendering/producer-aware-sources/>https://stageset.projects.metio.wtf/rendering/producer-aware-sources/</a></li><li><strong>stageset-controller project:</strong> <a href=https://stageset.projects.metio.wtf/>https://stageset.projects.metio.wtf/</a></li></ul><p>Follow that guide for the rollout side; it picks up exactly where this tutorial
+leaves off — at the published <code>ExternalArtifact</code>.</p><h2 id=where-to-go-next>Where to go next</h2><ul><li><a href=/operator/operator-mode/>Operator mode</a>
+— the full operator reference,
+including the <code>ExternalArtifact</code> <code>spec.sourceRef</code> back-pointer contract that
+producer-aware consumers match on.</li><li><a href=/operator/snippet-sources/>Snippet sources</a>
+— back the manifests with a
+<code>GitRepository</code> or OCIRepository instead of inline <code>spec.files</code>.</li></ul></div></main><footer class=m-footer><p xmlns:dct=http://purl.org/dc/terms/><span property="dct:publisher">metio.wtf</span> has waived all copyright and related or neighboring rights to
+<span property="dct:title">jaas.projects.metio.wtf</span> under
+<a rel=license href=https://creativecommons.org/publicdomain/zero/1.0/>CC0-1.0</a>.</p><ul class=m-footer__links><li><a href=/llms.txt>llms.txt</a></li><li><a href=/llms-full.txt>llms-full.txt</a></li><li><a href=/atom.xml>Atom</a></li><li><a href=/index.xml>RSS</a></li></ul></footer></div></body></html>

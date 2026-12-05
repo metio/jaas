@@ -1,0 +1,192 @@
+<!doctype html><html lang=en data-accent=gold><head><meta charset=utf-8><meta content="metio.wtf" name=author><meta content="Jsonnet-as-a-Service" name=subject><meta content="evaluate Jsonnet snippets on demand and return JSON" name=description><meta name=viewport content="width=device-width,initial-scale=1"><meta property="og:site_name" content="Jsonnet-as-a-Service"><meta property="og:title" content="Grafana dashboards · Jsonnet-as-a-Service"><meta property="og:description" content="Author a Grafana dashboard in Jsonnet with grafonnet, render it through the JaaS operator, and publish the dashboard JSON as an ExternalArtifact."><meta property="og:type" content="article"><meta property="og:url" content="https://jaas.projects.metio.wtf/guides/grafana-dashboards/"><meta property="og:locale" content="en"><meta property="og:image" content="https://jaas.projects.metio.wtf/og-image.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name=twitter:card content="summary_large_image"><meta name=twitter:title content="Grafana dashboards · Jsonnet-as-a-Service"><meta name=twitter:description content="Author a Grafana dashboard in Jsonnet with grafonnet, render it through the JaaS operator, and publish the dashboard JSON as an ExternalArtifact."><meta name=twitter:image content="https://jaas.projects.metio.wtf/og-image.png"><meta name=fediverse:creator content="@sebhoss@mastodon.online"><script type=application/ld+json>{"@context":"https://schema.org","@type":"TechArticle","author":{"@type":"Organization","name":"metio.wtf"},"dateModified":"2026-07-04T19:19:50+02:00","description":"Author a Grafana dashboard in Jsonnet with grafonnet, render it through the JaaS operator, and publish the dashboard JSON as an ExternalArtifact.","headline":"Grafana dashboards","isPartOf":{"@type":"WebSite","name":"Jsonnet-as-a-Service","url":"https://jaas.projects.metio.wtf/"},"mainEntityOfPage":"https://jaas.projects.metio.wtf/guides/grafana-dashboards/","url":"https://jaas.projects.metio.wtf/guides/grafana-dashboards/"}</script><script type=application/ld+json>{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/","name":"Home","position":1},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/guides/","name":"Guides","position":2},{"@type":"ListItem","item":"https://jaas.projects.metio.wtf/guides/grafana-dashboards/","name":"Grafana dashboards","position":3}]}</script><link href=https://jaas.projects.metio.wtf/guides/grafana-dashboards/ rel=canonical><link href=https://jaas.projects.metio.wtf/atom.xml rel=alternate title="Jsonnet-as-a-Service Atom" type=application/atom+xml><link href=https://jaas.projects.metio.wtf/index.xml rel=alternate title="Jsonnet-as-a-Service RSS" type=application/rss+xml><link href=https://jaas.projects.metio.wtf/sitemap.xml rel=sitemap title="Jsonnet-as-a-Service Sitemap" type=application/xml><link rel=author href=https://jaas.projects.metio.wtf/humans.txt><link rel=alternate type=application/rdf+xml title=FOAF href=https://jaas.projects.metio.wtf/foaf.rdf><link rel=license href=https://creativecommons.org/publicdomain/zero/1.0/><link rel=icon href=https://jaas.projects.metio.wtf/favicon.svg type=image/svg+xml><link rel=icon href=https://jaas.projects.metio.wtf/favicon.ico sizes="48x48 32x32 16x16"><link rel=apple-touch-icon href=https://jaas.projects.metio.wtf/apple-touch-icon.png><link href=/css/pages.min.75fc0a41e722f0fd10deb35c8ce425480b3e06bc08ac76e6bc81e6e0ded67598e41327026b514698f75cc7a70f428d529616e7aa96d547596598129f029c3cdd.css integrity="sha512-dfwKQeci8P0Q3rNcjOQlSAs+BrwIrHbmvIHm4N7WdZjkEycCa1FGmPdcx6cPQo1SlhbnqpbVR1llmBKfApw83Q==" rel=stylesheet><script src=/js/pages/copy.min.3e01e1e690acdf72a814c9f81a86a71cff7c2fb8a17d6275a06e2125aab5b5e1fd07a580e6964d63db22b39aa2b48d3cc0695a4b2084012ff58f88074e37107f.js integrity="sha512-PgHh5pCs33KoFMn4GoanHP98L7ihfWJ1oG4hJaq1teH9B6WA5pZNY9sis5qitI08wGlaSyCEAS/1j4gHTjcQfw==" defer></script><title>Grafana dashboards · Jsonnet-as-a-Service</title></head><body><a class=m-skip href=#content>Skip to content</a><div class=m-site><header class=m-header><a class=m-wordmark href=/><img class=m-tile src=/images/logo.svg alt width=32 height=32><span>jaas</span></a><ul class=m-header__actions><li><a href=https://github.com/metio/jaas title="Source on GitHub"><img class=m-icon src=/images/github.svg alt="Source on GitHub" width=20 height=20></a></li><li><a href=/atom.xml title="Atom feed"><img class=m-icon src=/images/rss.svg alt="Atom feed" width=20 height=20></a></li></ul></header><nav class=m-nav aria-label=Documentation><div class=m-nav__groups><div class=m-nav__group><a class=m-nav__title href=/get-started/>Get started</a><ul class=m-nav__list><li><a class=m-nav__link href=/get-started/quickstart/>Quickstart</a></li><li><a class=m-nav__link href=/get-started/kubernetes/>Install on Kubernetes</a></li><li><a class=m-nav__link href=/get-started/local-rendering/>Local rendering</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/guides/>Guides</a><ul class=m-nav__list><li><a class=m-nav__link href=/guides/grafana-dashboards/ aria-current=page>Grafana dashboards</a></li><li><a class=m-nav__link href=/guides/deploying-manifests/>Deploying manifests with StageSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/rendering/>Rendering Jsonnet</a><ul class=m-nav__list><li><a class=m-nav__link href=/rendering/rendering-endpoint/>Rendering endpoint</a></li><li><a class=m-nav__link href=/rendering/snippets-and-libraries/>Snippets and libraries</a></li><li><a class=m-nav__link href=/rendering/external-variables-and-tlas/>External variables and TLAs</a></li><li><a class=m-nav__link href=/rendering/jsonnet-libraries/>Jsonnet libraries</a></li><li><a class=m-nav__link href=/rendering/joi-images/>JOI images</a></li><li><a class=m-nav__link href=/rendering/evaluation-and-security/>Evaluation and security</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/operator/>Operator mode</a><ul class=m-nav__list><li><a class=m-nav__link href=/operator/operator-mode/>Operator mode</a></li><li><a class=m-nav__link href=/operator/snippet-sources/>Snippet sources</a></li><li><a class=m-nav__link href=/operator/creating-sources/>Creating source artifacts</a></li><li><a class=m-nav__link href=/operator/storage-and-ha/>Storage and HA</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/security/>Security & multi-tenancy</a><ul class=m-nav__list><li><a class=m-nav__link href=/security/tenancy-and-rbac/>Tenancy and RBAC</a></li><li><a class=m-nav__link href=/security/admission-webhook/>Admission webhook</a></li><li><a class=m-nav__link href=/security/network-policy/>Network policy</a></li><li><a class=m-nav__link href=/security/service-mesh/>Service mesh</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/integrations/>Integrations & tooling</a><ul class=m-nav__list><li><a class=m-nav__link href=/integrations/flux-operator/>Flux Operator integration</a></li><li><a class=m-nav__link href=/integrations/claude-code/>Claude Code skill</a></li><li><a class=m-nav__link href=/integrations/mcp-server/>MCP server</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/running/>Run in production</a><ul class=m-nav__list><li><a class=m-nav__link href=/running/production/>Production</a></li><li><a class=m-nav__link href=/running/operations/>Operations</a></li><li><a class=m-nav__link href=/running/scale-and-capacity/>Scale and capacity</a></li><li><a class=m-nav__link href=/running/disaster-recovery/>Backup and disaster recovery</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/observability/>Observability</a><ul class=m-nav__list><li><a class=m-nav__link href=/observability/logging/>Logging</a></li><li><a class=m-nav__link href=/observability/tracing/>Tracing</a></li><li><a class=m-nav__link href=/observability/metrics/>Metrics</a></li><li><a class=m-nav__link href=/observability/slos/>Service level objectives</a></li><li><a class=m-nav__link href=/observability/alerting/>Alerting</a></li><li><a class=m-nav__link href=/observability/dashboard/>Dashboard</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/api/>API</a><ul class=m-nav__list><li><a class=m-nav__link href=/api/jsonnetsnippet/>JsonnetSnippet</a></li><li><a class=m-nav__link href=/api/jsonnetlibrary/>JsonnetLibrary</a></li><li><a class=m-nav__link href=/api/externalartifact/>ExternalArtifact output</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/reference/>Reference</a><ul class=m-nav__list><li><a class=m-nav__link href=/reference/configuration/>Configuration reference</a></li><li><a class=m-nav__link href=/reference/helm-values/>Helm chart values</a></li><li><a class=m-nav__link href=/reference/verifying-releases/>Verifying releases</a></li><li><a class=m-nav__link href=/reference/upgrading/>Upgrading</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/comparisons/>Comparisons</a><ul class=m-nav__list><li><a class=m-nav__link href=/comparisons/tanka/>vs Tanka</a></li><li><a class=m-nav__link href=/comparisons/grafana-operator/>vs grafana-operator</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-cli/>vs the jsonnet CLI</a></li><li><a class=m-nav__link href=/comparisons/jsonnet-controller/>vs jsonnet-controller</a></li><li><a class=m-nav__link href=/comparisons/flux-operator/>vs Flux Operator ResourceSet</a></li></ul></div><div class=m-nav__group><a class=m-nav__title href=/runbooks/>Runbooks</a></div><div class=m-nav__group><a class=m-nav__title href=/contributing/>Contributing</a><ul class=m-nav__list><li><a class=m-nav__link href=/contributing/building/>Building and testing</a></li><li><a class=m-nav__link href=/contributing/ci-and-release/>CI and releases</a></li></ul></div></div></nav><main id=content><header class=m-page-header><div class=m-page-header__section><a href=/guides/>Guides</a></div><h1>Grafana dashboards</h1><div class=m-page-header__meta><span>Last changed <time datetime=2026-07-04>2026-07-04</time></span>
+<a href=https://github.com/metio/jaas/edit/main/docs/content/guides/grafana-dashboards.md><img class=m-icon src=/images/pencil.svg alt width=14 height=14>Edit this page</a>
+<a href=https://github.com/metio/jaas/commits/main/docs/content/guides/grafana-dashboards.md><img class=m-icon src=/images/history.svg alt width=14 height=14>History</a>
+<span>Tags: <a href=/tags/externalartifact/>externalartifact</a>, <a href=/tags/grafana/>grafana</a>, <a href=/tags/grafonnet/>grafonnet</a></span></div></header><div class=m-prose><p>JaaS pairs with the
+<a href=https://grafana.github.io/grafana-operator/>grafana-operator</a>
+to manage
+Grafana dashboards as code: you author the dashboard in Jsonnet, the JaaS
+operator renders it and publishes the dashboard JSON as a Flux
+<code>ExternalArtifact</code>, and the grafana-operator reconciles that artifact into a live
+Grafana instance.</p><p>This tutorial covers the JaaS side — authoring the dashboard, importing
+grafonnet as a <code>JsonnetLibrary</code>, and publishing the rendered JSON. For the
+grafana-operator side (the <code>GrafanaDashboard</code> CR, datasources, folders), see the
+links at the end.</p><h2 id=prerequisites>Prerequisites</h2><ul><li>The JaaS operator installed and a tenant ServiceAccount granted the
+<code>externalartifacts</code> write verbs. The <a href=/get-started/quickstart/>Quickstart</a>
+covers both.</li><li>The grafana-operator installed, if you intend to follow the handoff section
+and reconcile the dashboard into Grafana.</li></ul><p>This tutorial uses the namespace <code>default</code> and the tenant ServiceAccount
+<code>dashboards-tenant</code>.</p><h2 id=step-1--grant-the-tenant-serviceaccount-its-verbs>Step 1 — Grant the tenant ServiceAccount its verbs</h2><p>The snippet imports a <code>JsonnetLibrary</code>, so on top of the <code>externalartifacts</code>
+write verbs the tenant needs <code>get</code> on <code>jsonnetlibraries</code>:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>cat <span class=s>&lt;&lt;EOF | kubectl apply -f -
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: ServiceAccount
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  name: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>---
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: rbac.authorization.k8s.io/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: Role
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>  name: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>rules:
+</span></span></span><span class=line><span class=cl><span class=s>  - apiGroups: [source.toolkit.fluxcd.io]
+</span></span></span><span class=line><span class=cl><span class=s>    resources: [externalartifacts]
+</span></span></span><span class=line><span class=cl><span class=s>    verbs: [get, create, update, patch]
+</span></span></span><span class=line><span class=cl><span class=s>  - apiGroups: [jaas.metio.wtf]
+</span></span></span><span class=line><span class=cl><span class=s>    resources: [jsonnetlibraries]
+</span></span></span><span class=line><span class=cl><span class=s>    verbs: [get]
+</span></span></span><span class=line><span class=cl><span class=s>---
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: rbac.authorization.k8s.io/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: RoleBinding
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>  name: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>subjects:
+</span></span></span><span class=line><span class=cl><span class=s>  - kind: ServiceAccount
+</span></span></span><span class=line><span class=cl><span class=s>    name: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>    namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>roleRef:
+</span></span></span><span class=line><span class=cl><span class=s>  apiGroup: rbac.authorization.k8s.io
+</span></span></span><span class=line><span class=cl><span class=s>  kind: Role
+</span></span></span><span class=line><span class=cl><span class=s>  name: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>EOF</span>
+</span></span></code></pre></div><p>Verify the ServiceAccount and binding:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default get serviceaccount dashboards-tenant
+</span></span><span class=line><span class=cl>kubectl --namespace default get rolebinding dashboards-tenant
+</span></span></code></pre></div><h2 id=step-2--publish-the-dashboard-helpers-as-a-jsonnetlibrary>Step 2 — Publish the dashboard helpers as a JsonnetLibrary</h2><p>A <code>JsonnetLibrary</code> holds reusable <code>.libsonnet</code> files that snippets in the same
+namespace import by alias. The example below carries a minimal set of dashboard
+constructors. In a production setup this is where grafonnet lives — see
+<a href=/rendering/jsonnet-libraries/>Jsonnet libraries</a>
+for serving the full grafonnet
+tree from an OCIRepository.</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>cat <span class=s>&lt;&lt;EOF | kubectl apply -f -
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: jaas.metio.wtf/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: JsonnetLibrary
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  name: grafana-helpers
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>spec:
+</span></span></span><span class=line><span class=cl><span class=s>  files:
+</span></span></span><span class=line><span class=cl><span class=s>    dashboard.libsonnet: |
+</span></span></span><span class=line><span class=cl><span class=s>      {
+</span></span></span><span class=line><span class=cl><span class=s>        new(title): {
+</span></span></span><span class=line><span class=cl><span class=s>          title: title,
+</span></span></span><span class=line><span class=cl><span class=s>          schemaVersion: 38,
+</span></span></span><span class=line><span class=cl><span class=s>          panels: [],
+</span></span></span><span class=line><span class=cl><span class=s>        },
+</span></span></span><span class=line><span class=cl><span class=s>      }
+</span></span></span><span class=line><span class=cl><span class=s>    panel.libsonnet: |
+</span></span></span><span class=line><span class=cl><span class=s>      {
+</span></span></span><span class=line><span class=cl><span class=s>        timeseries(title, expr): {
+</span></span></span><span class=line><span class=cl><span class=s>          type: &#39;timeseries&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>          title: title,
+</span></span></span><span class=line><span class=cl><span class=s>          targets: [{ expr: expr }],
+</span></span></span><span class=line><span class=cl><span class=s>        },
+</span></span></span><span class=line><span class=cl><span class=s>        stat(title, expr): {
+</span></span></span><span class=line><span class=cl><span class=s>          type: &#39;stat&#39;,
+</span></span></span><span class=line><span class=cl><span class=s>          title: title,
+</span></span></span><span class=line><span class=cl><span class=s>          targets: [{ expr: expr }],
+</span></span></span><span class=line><span class=cl><span class=s>        },
+</span></span></span><span class=line><span class=cl><span class=s>      }
+</span></span></span><span class=line><span class=cl><span class=s>EOF</span>
+</span></span></code></pre></div><p>Verify the library:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default get jsonnetlibrary grafana-helpers
+</span></span></code></pre></div><h2 id=step-3--author-and-apply-the-dashboard-snippet>Step 3 — Author and apply the dashboard snippet</h2><p>The <code>JsonnetSnippet</code> imports the library by the alias declared in
+<code>spec.libraries[*].importPath</code>, composes a dashboard from its constructors, and
+leaves <code>spec.output</code> at its default <code>rendered</code> so the published artifact carries
+the evaluated dashboard JSON:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>cat <span class=s>&lt;&lt;EOF | kubectl apply -f -
+</span></span></span><span class=line><span class=cl><span class=s>apiVersion: jaas.metio.wtf/v1
+</span></span></span><span class=line><span class=cl><span class=s>kind: JsonnetSnippet
+</span></span></span><span class=line><span class=cl><span class=s>metadata:
+</span></span></span><span class=line><span class=cl><span class=s>  name: api-latency
+</span></span></span><span class=line><span class=cl><span class=s>  namespace: default
+</span></span></span><span class=line><span class=cl><span class=s>spec:
+</span></span></span><span class=line><span class=cl><span class=s>  serviceAccountName: dashboards-tenant
+</span></span></span><span class=line><span class=cl><span class=s>  output: rendered
+</span></span></span><span class=line><span class=cl><span class=s>  files:
+</span></span></span><span class=line><span class=cl><span class=s>    main.jsonnet: |
+</span></span></span><span class=line><span class=cl><span class=s>      local dashboard = import &#39;grafana/dashboard.libsonnet&#39;;
+</span></span></span><span class=line><span class=cl><span class=s>      local panel = import &#39;grafana/panel.libsonnet&#39;;
+</span></span></span><span class=line><span class=cl><span class=s>      dashboard.new(&#39;API Latency&#39;) + {
+</span></span></span><span class=line><span class=cl><span class=s>        panels: [
+</span></span></span><span class=line><span class=cl><span class=s>          panel.timeseries(&#39;p99 by route&#39;, &#39;histogram_quantile(0.99, rate(http_request_duration_seconds_bucket[5m]))&#39;),
+</span></span></span><span class=line><span class=cl><span class=s>          panel.stat(&#39;error rate&#39;, &#39;sum(rate(http_requests_total{code=~&#34;5..&#34;}[5m]))&#39;),
+</span></span></span><span class=line><span class=cl><span class=s>        ],
+</span></span></span><span class=line><span class=cl><span class=s>      }
+</span></span></span><span class=line><span class=cl><span class=s>  libraries:
+</span></span></span><span class=line><span class=cl><span class=s>    - kind: JsonnetLibrary
+</span></span></span><span class=line><span class=cl><span class=s>      name: grafana-helpers
+</span></span></span><span class=line><span class=cl><span class=s>      importPath: grafana
+</span></span></span><span class=line><span class=cl><span class=s>EOF</span>
+</span></span></code></pre></div><p>The <code>importPath: grafana</code> ties <code>import 'grafana/dashboard.libsonnet'</code> to the
+<code>grafana-helpers</code> library. It defaults to the library&rsquo;s <code>metadata.name</code>, so
+naming the library <code>grafana</code> would let you drop the field. <code>kind</code> is always
+<code>JsonnetLibrary</code>.</p><h2 id=step-4--confirm-the-dashboard-rendered>Step 4 — Confirm the dashboard rendered</h2><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default get jsonnetsnippet api-latency
+</span></span><span class=line><span class=cl><span class=c1># NAME          READY   URL                                                                                         AGE</span>
+</span></span><span class=line><span class=cl><span class=c1># api-latency   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/api-latency/&lt;sha256&gt;.tar.gz  5s</span>
+</span></span></code></pre></div><p>If <code>READY</code> is <code>False</code>, describe the snippet — the Ready condition&rsquo;s <code>Reason</code> and
+<code>Message</code> name the cause (an RBAC gap on the library, an import alias collision,
+or a Jsonnet error):</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>kubectl --namespace default describe jsonnetsnippet api-latency
+</span></span></code></pre></div><h2 id=step-5--inspect-the-published-dashboard-json>Step 5 — Inspect the published dashboard JSON</h2><p>Fetch the artifact from a one-shot pod to see the rendered dashboard:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl><span class=nv>URL</span><span class=o>=</span><span class=k>$(</span>kubectl --namespace default get jsonnetsnippet api-latency -o <span class=nv>jsonpath</span><span class=o>=</span><span class=s1>&#39;{.status.artifactURL}&#39;</span><span class=k>)</span>
+</span></span><span class=line><span class=cl>kubectl run --rm -i --restart<span class=o>=</span>Never --image<span class=o>=</span>docker.io/curlimages/curl:8.10.1 fetch -- <span class=se>\
+</span></span></span><span class=line><span class=cl>    sh -c <span class=s2>&#34;curl -fsSL &#39;</span><span class=nv>$URL</span><span class=s2>&#39; | tar -xzO rendered.json&#34;</span>
+</span></span><span class=line><span class=cl><span class=c1># {</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;panels&#34;: [ ... ],</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;schemaVersion&#34;: 38,</span>
+</span></span><span class=line><span class=cl><span class=c1>#    &#34;title&#34;: &#34;API Latency&#34;</span>
+</span></span><span class=line><span class=cl><span class=c1># }</span>
+</span></span></code></pre></div><p><code>rendered.json</code> is the Grafana dashboard model — the exact JSON the
+grafana-operator hands to Grafana&rsquo;s dashboard API.</p><h2 id=use-real-grafonnet-instead-of-the-toy-helpers>Use real grafonnet instead of the toy helpers</h2><p><code>grafana-helpers</code> kept this tutorial self-contained, but in production you import
+the real <a href=https://github.com/grafana/grafonnet>grafonnet</a>
+library from a JOI
+image rather than hand-rolling constructors. Install it as a <code>JsonnetLibrary</code>
+with the <a href=https://github.com/metio/helm-charts/tree/main/charts/joi><code>joi</code> Helm chart</a>
+:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-shell data-lang=shell><span class=line><span class=cl>helm upgrade --install joi oci://ghcr.io/metio/helm-charts/joi <span class=se>\
+</span></span></span><span class=line><span class=cl>  --namespace default <span class=se>\
+</span></span></span><span class=line><span class=cl>  --set libraries.grafonnet.enabled<span class=o>=</span><span class=nb>true</span>
+</span></span></code></pre></div><p>That renders an <code>OCIRepository</code> plus a <code>JsonnetLibrary</code> named <code>grafonnet</code>,
+sourcing <code>ghcr.io/metio/joi-grafana-grafonnet</code>. The snippet then references that
+library in place of <code>grafana-helpers</code> and imports the real grafonnet API by its
+full jb-vendor path:</p><div class=highlight><pre tabindex=0 class=chroma><code class=language-yaml data-lang=yaml><span class=line><span class=cl><span class=nt>apiVersion</span><span class=p>:</span><span class=w> </span><span class=l>jaas.metio.wtf/v1</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetSnippet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>metadata</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>api-latency</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>namespace</span><span class=p>:</span><span class=w> </span><span class=l>default</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=nt>spec</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>serviceAccountName</span><span class=p>:</span><span class=w> </span><span class=l>dashboards-tenant</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=c># grafonnet plus its dependency closure: grafonnet&#39;s utilities import xtd</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=c># (and docsonnet) at render time, and JOI images deliberately exclude their</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=c># dependencies — each ships as its own library, registered per snippet.</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>libraries</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetLibrary</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>grafonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetLibrary</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>docsonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetLibrary</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>testonnet</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span>- <span class=nt>kind</span><span class=p>:</span><span class=w> </span><span class=l>JsonnetLibrary</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>      </span><span class=nt>name</span><span class=p>:</span><span class=w> </span><span class=l>xtd</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>  </span><span class=nt>files</span><span class=p>:</span><span class=w>
+</span></span></span><span class=line><span class=cl><span class=w>    </span><span class=nt>main.jsonnet</span><span class=p>:</span><span class=w> </span><span class=p>|</span><span class=sd>
+</span></span></span><span class=line><span class=cl><span class=sd>      local g = import &#39;github.com/grafana/grafonnet/gen/grafonnet-latest/main.libsonnet&#39;;
+</span></span></span><span class=line><span class=cl><span class=sd>      g.dashboard.new(&#39;API Latency&#39;)
+</span></span></span><span class=line><span class=cl><span class=sd>      + g.dashboard.withUid(&#39;api-latency&#39;)</span><span class=w>
+</span></span></span></code></pre></div><p>The rest of the flow is the same — the snippet reconciles and publishes an
+<code>ExternalArtifact</code> exactly as in Steps 4–5; only the source of the library
+differs.</p><h2 id=handoff-reconcile-the-dashboard-into-grafana>Handoff: reconcile the dashboard into Grafana</h2><p>The published <code>ExternalArtifact</code> is now ready for the grafana-operator to
+consume. The grafana-operator reconciles a JaaS-published dashboard into Grafana
+through a <code>GrafanaDashboard</code> CR that references the artifact. That configuration
+— the <code>GrafanaDashboard</code> resource, the datasource and folder wiring, and the
+<code>Grafana</code> instance — lives on the grafana-operator&rsquo;s own documentation:</p><ul><li><strong>grafana-operator JaaS example:</strong>
+<a href=https://grafana.github.io/grafana-operator/docs/examples/dashboard/jaas/readme/>https://grafana.github.io/grafana-operator/docs/examples/dashboard/jaas/readme/</a></li><li><strong>grafana-operator project:</strong> <a href=https://grafana.github.io/grafana-operator/>https://grafana.github.io/grafana-operator/</a></li></ul><p>Follow that example for the Grafana side; it picks up exactly where this
+tutorial leaves off — at the published <code>ExternalArtifact</code>.</p><h2 id=consume-the-ready-made-jaas-dashboard>Consume the ready-made JaaS dashboard</h2><p>You don&rsquo;t have to author a dashboard to get one. JaaS publishes a maintained
+operator dashboard (SLOs + internals) as a single-layer OCI image you render
+through a <code>JsonnetSnippet</code> and hand to the grafana-operator. See
+<a href=/observability/dashboard/>Dashboard</a>
+for that flow — it&rsquo;s the same
+OCIRepository → <code>JsonnetSnippet</code> → <code>GrafanaDashboard</code> pattern, with the dashboard
+already written.</p><h2 id=where-to-go-next>Where to go next</h2><ul><li><a href=/rendering/jsonnet-libraries/>Jsonnet libraries</a>
+— serve the full grafonnet
+tree as a <code>JsonnetLibrary</code> backed by an OCIRepository, with the empty-<code>path</code>
+whole-vendor-tree pattern.</li><li><a href=/operator/snippet-sources/>Snippet sources</a>
+— back the dashboard with a
+<code>GitRepository</code> or OCIRepository instead of inline <code>spec.files</code>, and point
+<code>spec.entryFile</code> at one dashboard in a multi-dashboard tree.</li></ul></div></main><footer class=m-footer><p xmlns:dct=http://purl.org/dc/terms/><span property="dct:publisher">metio.wtf</span> has waived all copyright and related or neighboring rights to
+<span property="dct:title">jaas.projects.metio.wtf</span> under
+<a rel=license href=https://creativecommons.org/publicdomain/zero/1.0/>CC0-1.0</a>.</p><ul class=m-footer__links><li><a href=/llms.txt>llms.txt</a></li><li><a href=/llms-full.txt>llms-full.txt</a></li><li><a href=/atom.xml>Atom</a></li><li><a href=/index.xml>RSS</a></li></ul></footer></div></body></html>
