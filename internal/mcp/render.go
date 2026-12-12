@@ -59,6 +59,9 @@ func registerRenderTools(server *mcpsdk.Server, cfg Config) {
 }
 
 func (cfg Config) renderHandler(ctx context.Context, _ *mcpsdk.CallToolRequest, in renderInput) (*mcpsdk.CallToolResult, renderOutput, error) {
+	if bad := sourceSizeError(in); bad != nil {
+		return bad, renderOutput{}, nil
+	}
 	if bad := variableConflictError(in); bad != nil {
 		return bad, renderOutput{}, nil
 	}
@@ -76,6 +79,10 @@ func (cfg Config) renderHandler(ctx context.Context, _ *mcpsdk.CallToolRequest, 
 
 func (cfg Config) validateHandler(ctx context.Context, _ *mcpsdk.CallToolRequest, in renderInput) (*mcpsdk.CallToolResult, validateOutput, error) {
 	// A name bound both as a string and as code is a malformed call, not a
+	// An oversized call is likewise a malformed call, not a verdict.
+	if bad := sourceSizeError(in); bad != nil {
+		return bad, validateOutput{}, nil
+	}
 	// verdict on the snippet — same reasoning as the operational failures
 	// below. valid=false would blame the source for the caller's mistake.
 	if bad := variableConflictError(in); bad != nil {
@@ -112,6 +119,31 @@ func (cfg Config) evaluate(ctx context.Context, in renderInput) (string, error) 
 		Timeout:  cfg.EvaluationTimeout,
 		Importer: cfg.importer(),
 	})
+}
+
+// maxSourceBytes caps the Jsonnet source one eval tool call carries: the
+// snippet plus every tlaCode and extCode value. A snippet an agent writes inline
+// is a few kilobytes; larger inputs belong in a library file. Without a cap, the
+// network transport would let one unauthenticated call make the server lex and
+// hold source of any size.
+const maxSourceBytes = 1 << 20
+
+// sourceSizeError returns the tool-error result for a call whose Jsonnet source
+// exceeds maxSourceBytes, or nil when it fits.
+func sourceSizeError(in renderInput) *mcpsdk.CallToolResult {
+	size := len(in.Source)
+	for _, v := range in.TlaCode {
+		size += len(v)
+	}
+	for _, v := range in.ExtCode {
+		size += len(v)
+	}
+	if size <= maxSourceBytes {
+		return nil
+	}
+	return errorResult(fmt.Sprintf(
+		"the call carries %d bytes of Jsonnet source (source, tlaCode and extCode together); the limit is %d", size, maxSourceBytes,
+	))
 }
 
 // conflictingVariableNames returns the names a call binds twice within one
