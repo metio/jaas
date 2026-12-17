@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -1046,10 +1048,12 @@ func retryWebhookCABundle(ctx context.Context, vwcName string, stamp func(contex
 }
 
 // ociLibraryAliasesFromPaths walks every --library-path entry and
-// returns the basenames of the subdirectories it contains. Each
-// subdirectory name is the alias a snippet would `import "<name>/..."`
-// against — the same alias the operator's admission webhook + reconciler
-// reject if a LibraryRef tries to shadow it.
+// returns the deduplicated set of library aliases it holds. Each alias
+// is the name a snippet would `import "<name>/..."` against — the same
+// alias the operator's admission webhook + reconciler reject if a
+// LibraryRef tries to shadow it. libraryAliases decides what counts as
+// an alias, so this set always matches the libraries ociLibrariesFromPaths
+// loads.
 //
 // Paths are walked RIGHTMOST FIRST so a duplicate alias resolves to the
 // rightmost --library-path — matching the flag's documented "rightmost matching
@@ -1062,15 +1066,16 @@ func ociLibraryAliasesFromPaths(paths []string) []string {
 	seen := map[string]struct{}{}
 	var out []string
 	for _, dir := range slices.Backward(paths) {
-		entries, err := os.ReadDir(dir)
+		r, err := os.OpenRoot(dir)
 		if err != nil {
 			continue
 		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			name := e.Name()
+		aliases, err := libraryAliases(r)
+		_ = r.Close()
+		if err != nil {
+			continue
+		}
+		for _, name := range aliases {
 			if _, dup := seen[name]; dup {
 				continue
 			}
@@ -1081,9 +1086,39 @@ func ociLibraryAliasesFromPaths(paths []string) []string {
 	return out
 }
 
+// libraryAliases lists the aliases directly under the --library-path root r:
+// every subdirectory, and every symlink that resolves to a directory inside r.
+// jsonnet-bundler vendor trees carry such links (`grafonnet ->
+// github.com/grafana/grafonnet/gen/grafonnet-latest`), and go-jsonnet's
+// FileImporter follows them on the HTTP and stdio paths. A link resolving
+// outside r is not an alias: every tenant snippet can import an OCI library,
+// so nothing outside --library-path may become one. os.Root.Stat follows
+// in-root links and refuses escaping ones.
+func libraryAliases(r *os.Root) ([]string, error) {
+	entries, err := fs.ReadDir(r.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		switch {
+		case e.IsDir():
+		case e.Type()&fs.ModeSymlink != 0:
+			fi, err := r.Stat(e.Name())
+			if err != nil || !fi.IsDir() {
+				continue
+			}
+		default:
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	return out, nil
+}
+
 // ociLibrariesFromPaths walks every --library-path entry and loads
-// every `.libsonnet` / `.jsonnet` / `.json` file under each
-// subdirectory into an eval.Library, keyed by the subdirectory name.
+// every `.libsonnet` / `.jsonnet` / `.json` file under each alias
+// (see libraryAliases) into an eval.Library, keyed by the alias.
 // Paths are walked RIGHTMOST FIRST with first-write-wins, so a duplicate alias
 // resolves to the rightmost --library-path — matching the flag's documented
 // "rightmost matching library will be used" and the HTTP/MCP importers, so the
@@ -1096,7 +1131,7 @@ func ociLibraryAliasesFromPaths(paths []string) []string {
 func ociLibrariesFromPaths(paths []string) map[string]eval.Library {
 	out := map[string]eval.Library{}
 	for _, root := range slices.Backward(paths) {
-		entries, err := os.ReadDir(root)
+		r, err := os.OpenRoot(root)
 		if err != nil {
 			if !os.IsNotExist(err) {
 				slog.Warn("Skipping unreadable --library-path entry",
@@ -1104,68 +1139,75 @@ func ociLibrariesFromPaths(paths []string) map[string]eval.Library {
 			}
 			continue
 		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			alias := e.Name()
-			if _, dup := out[alias]; dup {
-				continue
-			}
-			libDir := filepath.Join(root, alias)
-			files, err := readOCILibraryFiles(libDir)
-			if err != nil {
-				slog.Warn("Skipping OCI library with unreadable files",
-					slog.String("alias", alias),
-					slog.String("dir", libDir),
-					slog.Any("error", err))
-				continue
-			}
-			if len(files) == 0 {
-				slog.Info("OCI library directory has no importable files",
-					slog.String("alias", alias),
-					slog.String("dir", libDir))
-				continue
-			}
-			out[alias] = eval.Library{Files: files}
-		}
+		loadLibrariesFromRoot(r, root, out)
+		_ = r.Close()
 	}
 	return out
 }
 
-// readOCILibraryFiles recursively reads every importable file under
-// libDir into a map keyed by the path relative to libDir. Returns
-// (nil, err) when libDir cannot be walked at all. Individual file
-// read failures are silently skipped so a single bad file doesn't
-// disqualify the whole library; the resulting map will just miss
-// those files (a subsequent `import` resolution fails noisily).
-func readOCILibraryFiles(libDir string) (map[string]string, error) {
+// loadLibrariesFromRoot adds every alias of the --library-path root r that out
+// does not hold yet. root is r's path, for log lines only.
+func loadLibrariesFromRoot(r *os.Root, root string, out map[string]eval.Library) {
+	aliases, err := libraryAliases(r)
+	if err != nil {
+		slog.Warn("Skipping unreadable --library-path entry",
+			slog.String("path", root), slog.Any("error", err))
+		return
+	}
+	for _, alias := range aliases {
+		if _, dup := out[alias]; dup {
+			continue
+		}
+		libDir := filepath.Join(root, alias)
+		files, err := readOCILibraryFiles(r, alias)
+		if err != nil {
+			slog.Warn("Skipping OCI library with unreadable files",
+				slog.String("alias", alias),
+				slog.String("dir", libDir),
+				slog.Any("error", err))
+			continue
+		}
+		if len(files) == 0 {
+			slog.Info("OCI library directory has no importable files",
+				slog.String("alias", alias),
+				slog.String("dir", libDir))
+			continue
+		}
+		out[alias] = eval.Library{Files: files}
+	}
+}
+
+// readOCILibraryFiles recursively reads every importable file under the
+// alias directory of the --library-path root r into a map keyed by the
+// slash-separated path relative to that directory. Every read goes
+// through r, so a file link resolving inside --library-path is read and
+// one escaping it is refused: tenant snippets import these files, and a
+// link to the operator's service-account token or a mounted secret must
+// not reach them. A symlinked subdirectory below the alias is not
+// descended into. Returns (nil, err) when the alias directory cannot be
+// walked at all. Individual file read failures, refused links included,
+// are silently skipped so a single bad file doesn't disqualify the
+// whole library; the resulting map will just miss those files (a
+// subsequent `import` resolution fails noisily).
+func readOCILibraryFiles(r *os.Root, alias string) (map[string]string, error) {
 	files := map[string]string{}
-	err := filepath.WalkDir(libDir, func(p string, d os.DirEntry, err error) error {
+	err := fs.WalkDir(r.FS(), alias, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			return nil
 		}
-		switch filepath.Ext(p) {
+		switch path.Ext(p) {
 		case ".libsonnet", ".jsonnet", ".json":
 		default:
 			return nil
 		}
-		// #nosec G304,G122 -- p is enumerated by WalkDir over the
-		// operator-configured --library-path, never request input.
-		body, err := os.ReadFile(p)
+		body, err := r.ReadFile(p)
 		if err != nil {
-			return nil // skip unreadable individual files
+			return nil // skip unreadable individual files and escaping links
 		}
-		rel, err := filepath.Rel(libDir, p)
-		if err != nil {
-			return nil
-		}
-		// Normalize path separators to "/" so the eval.Importer's
-		// lookups (which always use "/") work on Windows too.
-		files[filepath.ToSlash(rel)] = string(body)
+		files[strings.TrimPrefix(p, alias+"/")] = string(body)
 		return nil
 	})
 	if err != nil {
