@@ -19,6 +19,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -182,6 +183,38 @@ func (p *Publisher) Publish(ctx context.Context, c client.Client, snip *jaasv1.J
 		return PublishResult{}, fmt.Errorf("publisher: store prune: %w", err)
 	}
 	return PublishResult{Revision: revision, URL: p.url(res.Path)}, nil
+}
+
+// Revision returns the "<algo>:<hex>" revision Publish would address the
+// artifact by for these inputs: the rendered-content hash in rendered mode,
+// the source-tree hash in source mode. A caller building a keep-set ahead of
+// Publish must start from this revision, because a keep-set seeded with any
+// other string spends one of its spec.history slots on a revision that never
+// lands in storage.
+func (p *Publisher) Revision(snip *jaasv1.JsonnetSnippet, rendered string, sourceFiles map[string]string) (string, error) {
+	_, revision, err := p.buildEntries(snip, rendered, sourceFiles)
+	return revision, err
+}
+
+// PublishedRevision reads the revision the snippet's ExternalArtifact
+// currently advertises in status.artifact.revision, or "" when no
+// ExternalArtifact exists. That revision can be missing from the snippet's
+// status.history: a spec edit landing between Publish and the status write
+// skips the history update, yet consumers already fetch the published URL.
+func (p *Publisher) PublishedRevision(ctx context.Context, r client.Reader, namespace, name string) (string, error) {
+	ea := &unstructured.Unstructured{}
+	ea.SetGroupVersionKind(externalArtifactGVK)
+	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, ea); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("publisher: get ExternalArtifact: %w", err)
+	}
+	rev, _, err := unstructured.NestedString(ea.Object, "status", "artifact", "revision")
+	if err != nil {
+		return "", fmt.Errorf("publisher: ExternalArtifact status.artifact.revision: %w", err)
+	}
+	return rev, nil
 }
 
 // PruneStored runs a keep-set Prune on the snippet's stored revisions
