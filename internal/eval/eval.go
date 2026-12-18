@@ -119,7 +119,12 @@ func EvaluateFile(ctx context.Context, fileName string, opts Options) (string, e
 	// permanent ErrEvalUnavailable.
 	return evaluateWithDeadline(ctx, func() (string, error) {
 		defer release()
-		return buildVM(opts).EvaluateFile(fileName)
+		vm := buildVM(opts)
+		// A failed import is cached, and EvaluateFile reports it.
+		if node, foundAt, err := vm.ImportAST("", fileName); err == nil {
+			boundTailCalls(vm, node, foundAt)
+		}
+		return vm.EvaluateFile(fileName)
 	}, opts.Timeout)
 }
 
@@ -135,7 +140,20 @@ func EvaluateAnonymousSnippet(ctx context.Context, name, source string, opts Opt
 	}
 	return evaluateWithDeadline(ctx, func() (string, error) {
 		defer release()
-		return buildVM(opts).EvaluateAnonymousSnippet(name, source)
+		vm := buildVM(opts)
+		// Parsing here instead of in vm.EvaluateAnonymousSnippet gives
+		// boundTailCalls the AST the evaluation runs. Both errors are
+		// formatted the way vm.EvaluateAnonymousSnippet formats them.
+		node, err := snippetToAST(name, source)
+		if err != nil {
+			return "", errors.New(vm.ErrorFormatter.Format(err))
+		}
+		boundTailCalls(vm, node, "")
+		out, err := vm.Evaluate(node)
+		if err != nil {
+			return "", errors.New(vm.ErrorFormatter.Format(err))
+		}
+		return out, nil
 	}, opts.Timeout)
 }
 
@@ -151,11 +169,19 @@ func buildVM(opts Options) *jsonnet.VM {
 		vm.ExtVar(k, v)
 	}
 	for k, v := range opts.ExtCode {
-		vm.ExtCode(k, v)
+		if node, ok := boundedCode(vm, "extvar", k, v); ok {
+			vm.ExtNode(k, node)
+		} else {
+			vm.ExtCode(k, v)
+		}
 	}
 	applyTLAs(vm, opts.TLAs)
 	for k, v := range opts.TLACode {
-		vm.TLACode(k, v)
+		if node, ok := boundedCode(vm, "top-level-arg", k, v); ok {
+			vm.TLANode(k, node)
+		} else {
+			vm.TLACode(k, v)
+		}
 	}
 	return vm
 }

@@ -93,6 +93,10 @@ Then layer options on, in roughly this order of need:
   rejected.
 - `externalVariables` keys that collide with the operator's `--ext-var` set are
   rejected at admission.
+- A `tailstrict` call counts toward `--max-stack` (default `500`) like any other
+  call, and an accumulator loop such as `f(n - 1, acc + 1) tailstrict` uses about
+  two frames per iteration. Iterate long sequences with `std.foldl`, `std.map` or
+  a comprehension over `std.range` instead of deep recursion.
 
 ## Calling the HTTP renderer
 

@@ -116,6 +116,9 @@ Maximum Jsonnet call-stack depth, default `500`; `0` falls back to go-jsonnet's 
 default. Raise only for legitimately deep recursive templates that hit the limit;
 keep it bounded so a runaway recursive snippet can't exhaust the stack.
 
+A `tailstrict` call counts like any other call, so a `tailstrict` loop is bounded
+by this limit as well; an accumulator loop uses about two frames per iteration.
+
 ### `--evaluation-timeout`
 
 Maximum wall-clock time a single evaluation may take, default `5s`; `0` disables it.

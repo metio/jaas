@@ -2768,7 +2768,7 @@ func TestErrorResponse_EvaluationTimeout_MessageMentionsTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "slow", "main.jsonnet"),
-		[]byte(`local f(n) = if n == 0 then 0 else f(n-1) + 1; f(500)`), 0o644); err != nil {
+		[]byte(`local f(n) = if n == 0 then 0 else f(n-1) + 1; f(5000)`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h := JsonnetHandler(Config{
