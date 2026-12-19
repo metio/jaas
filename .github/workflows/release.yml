@@ -26,12 +26,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: gate
-        uses: metio/ci/needs-release@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+        uses: metio/ci/needs-release@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
         with:
           paths: go.mod main.go internal api config Dockerfile
       - id: version
         if: steps.gate.outputs.needed == 'true'
-        uses: metio/ci/calver@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+        uses: metio/ci/calver@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: prepare
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: metio/ci/breto@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+      - uses: metio/ci/breto@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
         with:
           registries: github:metio/toolchains
       - name: Build and archive
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: metio/ci/container-release@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+      - uses: metio/ci/container-release@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
         with:
           image: ghcr.io/${{ github.repository }}
           version: ${{ needs.prepare.outputs.version }}
@@ -145,11 +145,11 @@ jobs:
           cd dist
           shopt -s nullglob
           sha256sum ./*.tar.gz ./*.zip > "$SUMS"
-      - uses: metio/ci/cosign-sign-blob@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+      - uses: metio/ci/cosign-sign-blob@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
         with:
           file: dist/jaas_${{ needs.prepare.outputs.version }}_SHA256SUMS
       - id: notes
-        uses: metio/ci/release-notes@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
+        uses: metio/ci/release-notes@07236db4ab0856cd25373ba97f526103b3a777ba # 2026.12.18203606
         with:
           version: ${{ needs.prepare.outputs.version }}
           previous: ${{ needs.prepare.outputs.previous }}
