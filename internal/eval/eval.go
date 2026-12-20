@@ -57,7 +57,7 @@ var leakedEvals atomic.Int64
 func OutstandingTimedOutEvals() int64 { return leakedEvals.Load() }
 
 // Options carries every per-evaluation knob. The zero value evaluates a
-// snippet with no ExtVars, no TLAs, no Importer (so any `import` fails),
+// snippet with no ExtVars, no TLAs, go-jsonnet's default FileImporter,
 // no timeout, and go-jsonnet's default stack depth.
 type Options struct {
 	// ExtVars are std.extVar lookups bound as strings — vm.ExtVar, the
@@ -91,8 +91,9 @@ type Options struct {
 	Timeout time.Duration
 
 	// Importer resolves `import` / `importstr` calls inside the snippet.
-	// Leaving it nil makes any `import` fail; the HTTP path passes a
-	// FileImporter, the reconciler an InMemoryImporter.
+	// Leaving it nil keeps go-jsonnet's default FileImporter, which
+	// resolves imports against the working directory; the HTTP path passes
+	// a FileImporter, the reconciler an InMemoryImporter.
 	Importer jsonnet.Importer
 }
 
@@ -107,6 +108,9 @@ type Options struct {
 // at this function's scope: the cap must bound real eval goroutines, not
 // just parent-attached reservations.
 func EvaluateFile(ctx context.Context, fileName string, opts Options) (string, error) {
+	if err := checkOptionsNesting(opts); err != nil {
+		return "", err
+	}
 	release, ok := reserveEvalSlot()
 	if !ok {
 		return "", ErrEvalUnavailable
@@ -134,6 +138,12 @@ func EvaluateFile(ctx context.Context, fileName string, opts Options) (string, e
 // when the global concurrent-eval cap is full. See EvaluateFile for the
 // inside-the-closure release rationale.
 func EvaluateAnonymousSnippet(ctx context.Context, name, source string, opts Options) (string, error) {
+	if err := checkNesting(name, source); err != nil {
+		return "", err
+	}
+	if err := checkOptionsNesting(opts); err != nil {
+		return "", err
+	}
 	release, ok := reserveEvalSlot()
 	if !ok {
 		return "", ErrEvalUnavailable
@@ -159,9 +169,14 @@ func EvaluateAnonymousSnippet(ctx context.Context, name, source string, opts Opt
 
 func buildVM(opts Options) *jsonnet.VM {
 	vm := jsonnet.MakeVM()
+	// Every file go-jsonnet parses arrives through the importer, so wrapping
+	// it bounds the nesting of the entry file and of every import. A nil
+	// Importer keeps go-jsonnet's default FileImporter, wrapped the same way.
+	var importer jsonnet.Importer = &jsonnet.FileImporter{}
 	if opts.Importer != nil {
-		vm.Importer(opts.Importer)
+		importer = opts.Importer
 	}
+	vm.Importer(nestingGuardImporter{inner: importer})
 	if opts.MaxStack > 0 {
 		vm.MaxStack = opts.MaxStack
 	}
@@ -210,12 +225,17 @@ func evaluateWithDeadline(ctx context.Context, eval func() (string, error), time
 	ch := make(chan result, 1)
 	go func() {
 		// go-jsonnet panics on a small set of malformed inputs that
-		// the parser doesn't fully guard against (deep-import cycles
-		// that overflow internal state, etc.). The parent's select
+		// the parser doesn't fully guard against. The parent's select
 		// expects a single send on ch; a propagated panic would
 		// terminate the operator process. Convert panic into an
 		// error result so the reconcile completes with a
 		// classifiable failure.
+		//
+		// recover() catches panics only. A goroutine that exhausts
+		// Go's stack ends the process with a fatal error no recover
+		// can catch, which is why deeply nested source is refused by
+		// checkNesting and nestingGuardImporter before go-jsonnet
+		// parses it.
 		defer func() {
 			if r := recover(); r != nil {
 				// Log the goroutine stack server-side for diagnosis, but keep

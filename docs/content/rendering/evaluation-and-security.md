@@ -30,6 +30,17 @@ under a runaway snippet. Each in-flight evaluation pins roughly one CPU for its
 working set, so raising the cap far above the available parallelism queues work
 without adding throughput.
 
+Source nesting has a fixed bound of 1,000 levels. Every snippet, imported
+file, and code-valued variable is checked before go-jsonnet parses it, counting
+open brackets and open prefix constructs such as `local`, `if`, `function`, and
+unary operators. Deeper source fails like any other evaluation error, with
+`400 evaluation_failed` on the HTTP path. go-jsonnet's parser has no depth
+limit of its own, and nesting deep enough to exhaust its stack would end the
+whole process. `--max-stack` cannot help here, since it bounds evaluation and
+not parsing. Real Jsonnet nests a few dozen levels deep, and the bound applies
+to `importstr` and `importbin` payloads too, because the importer cannot tell
+them from `import`.
+
 ## Security model
 
 **Library paths are an unrestricted read scope.** Any file reachable under a
