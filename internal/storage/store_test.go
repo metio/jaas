@@ -656,3 +656,34 @@ func TestPut_RevertToOlderRevisionDoesNotPruneDisplacedWithinGrace(t *testing.T)
 		t.Fatalf("displaced revision B was pruned inside its grace window on a revert: %v", err)
 	}
 }
+
+// With history >= 2 the oldest retained revision leaves the keep-set when a
+// new one is published; its grace window starts then, not when its successor
+// was written.
+func TestPrune_GraceAnchorsOnKeepSetEviction(t *testing.T) {
+	s := newTestStore(t)
+	root := s.fs.Name()
+	fixed := time.Now()
+	s.SetNow(func() time.Time { return fixed })
+	paths := map[string]string{}
+	for _, p := range []struct {
+		rev string
+		age time.Duration
+	}{{"a1", 60 * time.Minute}, {"a2", 40 * time.Minute}, {"a3", time.Minute}} {
+		res, err := s.Put(context.Background(), "ns", "n", p.rev, []FileEntry{{Path: "f", Content: []byte(p.rev)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mt := fixed.Add(-p.age)
+		if err := os.Chtimes(filepath.Join(root, res.Path), mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		paths[p.rev] = res.Path
+	}
+	if err := s.Prune(context.Background(), "ns", "n", []string{"a3", "a2"}, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, paths["a1"])); err != nil {
+		t.Fatalf("a1 left the keep-set 1m ago (grace 5m) but was pruned: %v", err)
+	}
+}
