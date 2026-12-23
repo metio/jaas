@@ -44,6 +44,12 @@ const (
 	// nor --default-service-account is set.
 	ReasonServiceAccountMissing = "ServiceAccountMissing"
 
+	// ReasonServiceAccountNotFound fires when the configured ServiceAccount
+	// (spec.serviceAccountName or --default-service-account) does not exist in
+	// the snippet's namespace, so no token can be minted for it. Distinct from
+	// ReasonServiceAccountMissing, which means none is configured at all.
+	ReasonServiceAccountNotFound = "ServiceAccountNotFound"
+
 	// ReasonEvaluationFailed wraps any go-jsonnet diagnostic surfaced from
 	// the eval package — syntax error, runtime error, etc.
 	ReasonEvaluationFailed = "EvaluationFailed"
@@ -119,6 +125,7 @@ var AllReasons = []string{
 	ReasonCrossNamespaceRefRejected,
 	ReasonExternalVariableConflict,
 	ReasonServiceAccountMissing,
+	ReasonServiceAccountNotFound,
 	ReasonEvaluationFailed,
 	ReasonEvaluationTimeout,
 	ReasonSourceRefNotYetSupported,

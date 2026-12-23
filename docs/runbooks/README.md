@@ -16,6 +16,7 @@ One page per wire-stable `Reason` constant the JaaS operator sets on the `Ready`
 | `CrossNamespaceRefRejected` | [crossnamespacerefrejected.md](crossnamespacerefrejected.md) |
 | `ExternalVariableConflict` | [externalvariableconflict.md](externalvariableconflict.md) |
 | `ServiceAccountMissing` | [serviceaccountmissing.md](serviceaccountmissing.md) |
+| `ServiceAccountNotFound` | [serviceaccountnotfound.md](serviceaccountnotfound.md) |
 | `EvaluationFailed` | [evaluationfailed.md](evaluationfailed.md) |
 | `EvaluationTimeout` | [evaluationtimeout.md](evaluationtimeout.md) |
 | `SourceRefNotYetSupported` | [sourcerefnotyetsupported.md](sourcerefnotyetsupported.md) |

@@ -241,3 +241,47 @@ func TestReconcileDelete_StorageAlsoBroken_KeepsOrphanWarning(t *testing.T) {
 		t.Errorf("the storage error should be surfaced alongside the withdraw error: %q", withdrawForced)
 	}
 }
+
+// A ServiceAccount that does not exist cannot delete the ExternalArtifact as
+// itself, so the deletion path drops the finalizer at once after salvaging the
+// storage, instead of holding it for --max-withdraw-wait.
+func TestReconcileDelete_TenantServiceAccountNotFound_SalvagesStorage(t *testing.T) {
+	snip := sampleSnippet()
+	snip.Finalizers = []string{FinalizerName}
+	deletedAt := metav1.NewTime(time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC))
+	snip.DeletionTimestamp = &deletedAt
+
+	c := fake.NewClientBuilder().
+		WithScheme(publisherScheme(t)).
+		WithObjects(snip).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		Build()
+	r := newReconciler(t, c)
+	r.Publisher = newTestPublisher(t, c)
+	rev := seedStoredRevision(t, r.Publisher, snip.Namespace, snip.Name)
+	r.RestConfig = &rest.Config{Host: "http://example.test"}
+	r.TokenCache = newTokenCache(&stubMinter{err: serviceAccountNotFound("tenant")})
+	r.Clock = func() time.Time { return deletedAt.Time.Add(1 * time.Second) }
+	rec := events.NewFakeRecorder(8)
+	r.EventRecorder = rec
+
+	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	got := &jaasv1.JsonnetSnippet{}
+	if err := c.Get(context.Background(), key, got); err == nil && len(got.Finalizers) != 0 {
+		t.Errorf("finalizer not dropped: %v", got.Finalizers)
+	}
+	assertRevisionGone(t, r.Publisher, snip.Namespace, snip.Name, rev)
+
+	var withdrawForced string
+	for _, ev := range drainEvents(rec) {
+		if strings.Contains(ev, "WithdrawForced") {
+			withdrawForced = ev
+		}
+	}
+	if !strings.Contains(withdrawForced, "stored tarballs were deleted") {
+		t.Errorf("WithdrawForced event should report the salvaged storage, got: %q", withdrawForced)
+	}
+}

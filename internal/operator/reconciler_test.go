@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -2226,6 +2227,13 @@ func TestReconcile_CycleDetectionPermanentErrorFailsReady(t *testing.T) {
 	}
 	got := refetch(t, c, types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace})
 	assertReady(t, got, metav1.ConditionFalse, ReasonRBACDenied)
+	msg := apimeta.FindStatusCondition(got.Status.Conditions, jaasv1.ConditionReady).Message
+	if !strings.Contains(msg, "ExternalArtifact.source.toolkit.fluxcd.io") {
+		t.Errorf("message %q must name the missing kind", msg)
+	}
+	if strings.Contains(msg, "cycle detection: get") {
+		t.Errorf("message %q carries the raw walk error", msg)
+	}
 }
 
 // TestReconcile_CycleDetectionTransientErrorWritesStatusAndRequeues pins that
@@ -3501,5 +3509,341 @@ func TestCheckDuplicateLibraryImports_DistinctPathsPass(t *testing.T) {
 	}}
 	if reason, _ := checkDuplicateLibraryImports(snip); reason != "" {
 		t.Errorf("got reason %q on distinct import paths, want \"\"", reason)
+	}
+}
+
+// serviceAccountNotFound is the apiserver's answer to a TokenRequest for a
+// ServiceAccount that does not exist.
+func serviceAccountNotFound(name string) error {
+	return apierrors.NewNotFound(schema.GroupResource{Resource: "serviceaccounts"}, name)
+}
+
+// withReadyTrue seeds the Ready=True/Synced condition a snippet carries after a
+// good render, so a test can tell a status write from a status left alone.
+func withReadyTrue(snip *jaasv1.JsonnetSnippet) *jaasv1.JsonnetSnippet {
+	snip.Status.Conditions = []metav1.Condition{{
+		Type:               jaasv1.ConditionReady,
+		Status:             metav1.ConditionTrue,
+		Reason:             ReasonSynced,
+		Message:            "rendered",
+		LastTransitionTime: metav1.NewTime(time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)),
+	}}
+	return snip
+}
+
+// staleTokenError is the error a tenant call answers with when the client
+// still holds a token for a ServiceAccount that was deleted since: the token is
+// refused with a 401, and re-minting one fails the way buildTenantClient fails
+// for a missing ServiceAccount.
+func staleTokenError(t *testing.T, ns, sa string) error {
+	t.Helper()
+	minter := &SnippetReconciler{
+		Scheme:     testScheme(t),
+		RestConfig: &rest.Config{Host: "http://example.test"},
+		TokenCache: newTokenCache(&stubMinter{err: serviceAccountNotFound(sa)}),
+	}
+	retry := newRetryUnauthorizedClient(&countingClient{errs: []error{unauthorized()}}, ns, sa,
+		func(ctx context.Context) (client.Client, error) { return minter.buildTenantClient(ctx, ns, sa) })
+	err := retry.Get(context.Background(), client.ObjectKey{}, &corev1.ConfigMap{})
+	if err == nil {
+		t.Fatal("stale-token call unexpectedly succeeded")
+	}
+	return err
+}
+
+// readyCondition returns the snippet's Ready condition, failing the test when
+// none was written.
+func readyCondition(t *testing.T, c client.Client, snip *jaasv1.JsonnetSnippet) *metav1.Condition {
+	t.Helper()
+	got := refetch(t, c, types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace})
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, jaasv1.ConditionReady)
+	if cond == nil {
+		t.Fatal("Ready condition not written")
+	}
+	return cond
+}
+
+// A snippet whose ServiceAccount does not exist cannot do anything as its
+// tenant. Leaving Ready=True from the last good render would hide that, so the
+// reconcile writes Ready=False naming the ServiceAccount and retries on the
+// self-heal timer: the operator does not watch ServiceAccounts, so creating one
+// produces no event the snippet sees.
+func TestReconcile_TenantServiceAccountNotFoundFailsReady(t *testing.T) {
+	snip := withReadyTrue(sampleSnippet())
+	snip.Finalizers = []string{FinalizerName}
+	snip.Spec.ServiceAccountName = "ghost"
+	c := clientWithStatus(t, snip)
+	r := newReconciler(t, c)
+	r.RestConfig = &rest.Config{Host: "http://example.test"}
+	r.TokenCache = newTokenCache(&stubMinter{err: serviceAccountNotFound("ghost")})
+
+	res, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	})
+	if err != nil {
+		t.Fatalf("got %v, want nil — a missing ServiceAccount must route to failReady", err)
+	}
+	if res.RequeueAfter != permanentRetryInterval {
+		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, permanentRetryInterval)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Status != metav1.ConditionFalse || cond.Reason != ReasonServiceAccountNotFound {
+		t.Fatalf("Ready = %s/%s, want False/%s (message=%q)", cond.Status, cond.Reason, ReasonServiceAccountNotFound, cond.Message)
+	}
+	if !strings.Contains(cond.Message, `"ghost"`) || !strings.Contains(cond.Message, `"team-a"`) {
+		t.Errorf("message %q must name the ServiceAccount and its namespace", cond.Message)
+	}
+}
+
+// Any other TokenRequest failure is a blip that backoff absorbs: it must not
+// flip a healthy snippet.
+func TestReconcile_TenantClientTransientErrorKeepsReady(t *testing.T) {
+	snip := withReadyTrue(sampleSnippet())
+	snip.Finalizers = []string{FinalizerName}
+	c := clientWithStatus(t, snip)
+	r := newReconciler(t, c)
+	r.RestConfig = &rest.Config{Host: "http://example.test"}
+	r.TokenCache = newTokenCache(&stubMinter{err: apierrors.NewServiceUnavailable("apiserver overloaded")})
+
+	_, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	})
+	if err == nil || !strings.Contains(err.Error(), "build impersonation client") {
+		t.Fatalf("got %v, want a 'build impersonation client' error", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Status != metav1.ConditionTrue || cond.Reason != ReasonSynced {
+		t.Errorf("Ready = %s/%s, want the seeded True/Synced untouched", cond.Status, cond.Reason)
+	}
+}
+
+// failingTenantObjects is an interceptor that answers every call on the
+// objects pick selects with err and passes the rest through.
+func failingTenantObjects(err error, pick func(client.Object) bool) interceptor.Funcs {
+	return interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if pick(obj) {
+				return err
+			}
+			return cl.Get(ctx, key, obj, opts...)
+		},
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if pick(obj) {
+				return err
+			}
+			return cl.Create(ctx, obj, opts...)
+		},
+		Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			if pick(obj) {
+				return err
+			}
+			return cl.Patch(ctx, obj, patch, opts...)
+		},
+		Update: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if pick(obj) {
+				return err
+			}
+			return cl.Update(ctx, obj, opts...)
+		},
+	}
+}
+
+func isExternalArtifact(obj client.Object) bool {
+	u, ok := obj.(*unstructured.Unstructured)
+	return ok && u.GroupVersionKind().Kind == externalArtifactGVK.Kind
+}
+
+// For an inline-files snippet the first tenant call is the ExternalArtifact
+// upsert. A token cached for a ServiceAccount deleted since draws a 401 there
+// and a failed re-mint; that must reach status as ServiceAccountNotFound rather
+// than bubble while the stale Ready=True survives.
+func TestReconcile_PublishWithDeletedServiceAccountFailsReady(t *testing.T) {
+	snip := withReadyTrue(sampleSnippet())
+	snip.Finalizers = []string{FinalizerName}
+	c := fake.NewClientBuilder().
+		WithScheme(publisherScheme(t)).
+		WithObjects(snip).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(failingTenantObjects(staleTokenError(t, snip.Namespace, "tenant"), isExternalArtifact)).
+		Build()
+	r := newReconciler(t, c)
+	r.Publisher = newTestPublisher(t, c)
+
+	res, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	})
+	if err != nil {
+		t.Fatalf("got %v, want nil — a deleted ServiceAccount must route to failReady", err)
+	}
+	if res.RequeueAfter != permanentRetryInterval {
+		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, permanentRetryInterval)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Status != metav1.ConditionFalse || cond.Reason != ReasonServiceAccountNotFound {
+		t.Fatalf("Ready = %s/%s, want False/%s (message=%q)", cond.Status, cond.Reason, ReasonServiceAccountNotFound, cond.Message)
+	}
+}
+
+// The same stale token answering the tenant Get of a same-namespace library.
+func TestReconcile_LibraryGetWithDeletedServiceAccountFailsReady(t *testing.T) {
+	lib := &jaasv1.JsonnetLibrary{
+		ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: "team-a"},
+		Spec: jaasv1.JsonnetLibrarySpec{SnippetSource: jaasv1.SnippetSource{
+			Files: map[string]string{"main.libsonnet": `{}`},
+		}},
+	}
+	snip := withReadyTrue(sampleSnippet())
+	snip.Finalizers = []string{FinalizerName}
+	snip.Spec.Libraries = []jaasv1.LibraryRef{{Kind: "JsonnetLibrary", Name: "shared"}}
+	isLib := func(obj client.Object) bool { _, ok := obj.(*jaasv1.JsonnetLibrary); return ok }
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme(t)).
+		WithObjects(snip, lib).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(failingTenantObjects(staleTokenError(t, snip.Namespace, "tenant"), isLib)).
+		Build()
+	r := newReconciler(t, c)
+	r.APIReader = clientWithStatus(t, snip.DeepCopy(), lib.DeepCopy())
+
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	}); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Reason != ReasonServiceAccountNotFound || !strings.Contains(cond.Message, `"tenant"`) {
+		t.Fatalf("Ready = %s/%s %q, want ServiceAccountNotFound naming the SA", cond.Status, cond.Reason, cond.Message)
+	}
+}
+
+// The same stale token answering the fetch of a sourceRef in another
+// namespace. The failure concerns the snippet's own ServiceAccount, so it is
+// reported as such instead of being scrubbed into a cross-namespace message.
+func TestReconcile_CrossNamespaceSourceWithDeletedServiceAccountFailsReady(t *testing.T) {
+	snip := withReadyTrue(sampleSnippet())
+	snip.Finalizers = []string{FinalizerName}
+	snip.Spec.Files = nil
+	snip.Spec.SourceRef = &jaasv1.SourceRef{Kind: "GitRepository", Name: "src", Namespace: "other-ns"}
+	c := clientWithStatus(t, snip)
+	r := newReconciler(t, c)
+	r.Fetcher = &recordingFetcher{err: staleTokenError(t, snip.Namespace, "tenant")}
+
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	}); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Reason != ReasonServiceAccountNotFound || !strings.Contains(cond.Message, `"tenant"`) {
+		t.Fatalf("Ready = %s/%s %q, want ServiceAccountNotFound naming the SA", cond.Status, cond.Reason, cond.Message)
+	}
+}
+
+// crossNamespaceLibrarySnippet is a team-a snippet importing team-b's
+// secret-lib, the shape whose failures must not describe team-b.
+func crossNamespaceLibrarySnippet() (*jaasv1.JsonnetSnippet, *jaasv1.JsonnetLibrary) {
+	lib := &jaasv1.JsonnetLibrary{
+		ObjectMeta: metav1.ObjectMeta{Name: "secret-lib", Namespace: "team-b"},
+		Spec: jaasv1.JsonnetLibrarySpec{SnippetSource: jaasv1.SnippetSource{
+			Files: map[string]string{"main.libsonnet": `{}`},
+		}},
+	}
+	snip := sampleSnippet()
+	snip.Finalizers = []string{FinalizerName}
+	snip.Spec.Libraries = []jaasv1.LibraryRef{{Kind: "JsonnetLibrary", Name: "secret-lib", Namespace: "team-b"}}
+	return snip, lib
+}
+
+func isSecretLib(obj client.Object) bool {
+	l, ok := obj.(*jaasv1.JsonnetLibrary)
+	return ok && l != nil
+}
+
+// The cycle walk reads team-b's library as the operator; a transient failure
+// there must reach team-a's status as a constant, not as the apiserver's text.
+func TestReconcile_CrossNamespaceLibraryCycleWalkTransient_ScrubsMessage(t *testing.T) {
+	snip, lib := crossNamespaceLibrarySnippet()
+	flaky := apierrors.NewServiceUnavailable("etcd leader changed in team-b shard")
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme(t)).
+		WithObjects(snip, lib).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(failingTenantObjects(flaky, isSecretLib)).
+		Build()
+	r := newReconciler(t, c)
+
+	_, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	})
+	if !apierrors.IsServiceUnavailable(err) {
+		t.Fatalf("got %v, want the 503 to propagate for backoff", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if !strings.Contains(cond.Message, "cycle") {
+		t.Errorf("message %q must name the cycle-detection failure", cond.Message)
+	}
+	for _, leak := range []string{"etcd leader", "team-b/secret-lib"} {
+		if strings.Contains(cond.Message, leak) {
+			t.Errorf("message %q leaks %q", cond.Message, leak)
+		}
+	}
+}
+
+// The tenant Get of team-b's library failing transiently must reach status as
+// the scrubbed library message, while the error keeps its chain for backoff.
+func TestReconcile_CrossNamespaceLibraryTransientGet_ScrubsMessage(t *testing.T) {
+	snip, lib := crossNamespaceLibrarySnippet()
+	flaky := apierrors.NewServiceUnavailable("etcd leader changed in team-b shard")
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme(t)).
+		WithObjects(snip, lib).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(failingTenantObjects(flaky, isSecretLib)).
+		Build()
+	r := newReconciler(t, c)
+	r.APIReader = clientWithStatus(t, snip.DeepCopy(), lib.DeepCopy())
+
+	_, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	})
+	if !apierrors.IsServiceUnavailable(err) {
+		t.Fatalf("got %v, want the 503 to propagate for backoff", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if !strings.Contains(cond.Message, `cross-namespace JsonnetLibrary "secret-lib"`) {
+		t.Errorf("message %q, want the scrubbed library message", cond.Message)
+	}
+	if strings.Contains(cond.Message, "etcd leader") {
+		t.Errorf("message %q leaks the apiserver error", cond.Message)
+	}
+}
+
+// A Forbidden during the cycle walk is the operator's own RBAC reading
+// another namespace; the status names the class, not the apiserver's text.
+func TestReconcile_CycleDetectionPermanentForbidden_ScrubsMessage(t *testing.T) {
+	snip, lib := crossNamespaceLibrarySnippet()
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Group: "jaas.metio.wtf", Resource: "jsonnetlibraries"},
+		"secret-lib", errors.New("user system:serviceaccount:jaas:op cannot get in team-b"))
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme(t)).
+		WithObjects(snip, lib).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(failingTenantObjects(forbidden, isSecretLib)).
+		Build()
+	r := newReconciler(t, c)
+
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace},
+	}); err != nil {
+		t.Fatalf("got %v, want nil", err)
+	}
+	cond := readyCondition(t, c, snip)
+	if cond.Reason != ReasonRBACDenied {
+		t.Errorf("Reason = %q, want %q", cond.Reason, ReasonRBACDenied)
+	}
+	for _, leak := range []string{"cannot get in team-b", "secret-lib"} {
+		if strings.Contains(cond.Message, leak) {
+			t.Errorf("message %q leaks %q", cond.Message, leak)
+		}
 	}
 }
