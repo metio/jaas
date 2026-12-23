@@ -1463,11 +1463,7 @@ func (e *tenantServiceAccountNotFoundError) Unwrap() error { return e.Err }
 // isTenantServiceAccountNotFound finds a tenantServiceAccountNotFoundError
 // anywhere in err's tree.
 func isTenantServiceAccountNotFound(err error) (*tenantServiceAccountNotFoundError, bool) {
-	var e *tenantServiceAccountNotFoundError
-	if errors.As(err, &e) {
-		return e, true
-	}
-	return nil, false
+	return errors.AsType[*tenantServiceAccountNotFoundError](err)
 }
 
 // serviceAccountNotFoundMessage is the Ready message for a missing tenant
