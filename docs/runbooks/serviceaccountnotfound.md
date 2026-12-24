@@ -30,4 +30,4 @@ Pick one:
 1. Create the ServiceAccount in the snippet's namespace, together with the RoleBinding that grants it what the snippet reads and writes.
 2. Point `spec.serviceAccountName` at a ServiceAccount that exists.
 
-The operator does not watch ServiceAccounts. It retries a snippet in this state about once a minute, so the snippet recovers within a minute of the fix without any further change. While the ServiceAccount stays absent, `jaas_tenant_token_mint_failures_total{namespace, sa}` rises once a minute.
+The operator does not watch ServiceAccounts. It retries a snippet in this state about once a minute, so the snippet recovers within a minute of the fix without any further change. While the ServiceAccount stays absent, `jaas_tenant_token_mint_failures_total{namespace, serviceAccount}` rises once a minute.
