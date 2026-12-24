@@ -53,7 +53,7 @@ CRs that set neither or both.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `serviceAccountName` | string | — | ServiceAccount the operator impersonates for every Kubernetes API call made on behalf of this snippet (source fetches, ExternalArtifact upserts). Must exist in the snippet's namespace. When empty, the operator's `--default-service-account` applies. Reconciliation is denied when neither is set (`ReasonServiceAccountMissing`). |
+| `serviceAccountName` | string | — | ServiceAccount the operator impersonates for every Kubernetes API call made on behalf of this snippet (source fetches, ExternalArtifact upserts). Must exist in the snippet's namespace. When empty, the operator's `--default-service-account` applies. Reconciliation is denied when neither is set (`ReasonServiceAccountMissing`), and when the ServiceAccount does not exist (`ReasonServiceAccountNotFound`). |
 | `entryFile` | string | `main.jsonnet` | File (relative to the resolved source root) that go-jsonnet evaluates. Restricted to `[A-Za-z0-9._/-]+` with no `..` segments. Maximum 255 characters. |
 | `files` | map[string]string | — | Inline map of filename to Jsonnet source. Exactly one of `files` or `sourceRef` must be set. |
 | `sourceRef.apiVersion` | string | `source.toolkit.fluxcd.io/v1` | APIVersion of the referenced Flux source CR. |
@@ -115,6 +115,7 @@ Every reason string is wire-stable — runbooks key off these values.
 | `CrossNamespaceRefRejected` | False | `--no-cross-namespace-refs` is enabled and a library or source reference is outside the snippet's namespace. |
 | `ExternalVariableConflict` | False | `spec.externalVariables` names a key already owned by the operator's `--ext-var` set. |
 | `ServiceAccountMissing` | False | Neither `spec.serviceAccountName` nor `--default-service-account` is set. |
+| `ServiceAccountNotFound` | False | The effective ServiceAccount does not exist in the snippet's namespace. Retried about once a minute. |
 | `EvaluationFailed` | False | go-jsonnet returned a diagnostic (syntax error, runtime error, etc.). |
 | `EvaluationTimeout` | False | The eval deadline fired before the snippet finished. |
 | `SourceNotReady` | False | The referenced Flux source CR exists but is not yet `Ready` or has no `status.artifact`. |

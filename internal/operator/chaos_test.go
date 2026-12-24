@@ -88,11 +88,12 @@ func TestChaos_FlakyFetcher_EventuallyRecovers(t *testing.T) {
 	}
 }
 
-// TestChaos_TokenMintFailure_BubblesAsRetryable proves a TokenRequest
-// failure (RBAC removed, apiserver flake, SA deleted) surfaces as a
-// retryable reconcile error rather than crashing or silently re-trying
-// without impersonation.
-func TestChaos_TokenMintFailure_BubblesAsRetryable(t *testing.T) {
+// TestChaos_TokenMintFailure_MissingServiceAccountFailsReady proves a
+// TokenRequest for a ServiceAccount that does not exist, against a real
+// apiserver, surfaces as Ready=False/ServiceAccountNotFound with the
+// self-heal requeue, rather than crashing or silently retrying without
+// impersonation.
+func TestChaos_TokenMintFailure_MissingServiceAccountFailsReady(t *testing.T) {
 	cfg := envtestConfig(t)
 	c := rbacEnvtestClient(t)
 
@@ -128,14 +129,21 @@ func TestChaos_TokenMintFailure_BubblesAsRetryable(t *testing.T) {
 		t.Fatalf("finalizer reconcile: %v", err)
 	}
 
-	// Spec reconcile must surface the token-mint failure as an error,
-	// not a Ready=True false positive.
-	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
-	if err == nil {
-		t.Fatal("expected token-mint failure to surface as reconcile error")
+	// Spec reconcile must surface the missing ServiceAccount on status, not
+	// as a Ready=True false positive or an error that leaves status alone.
+	res, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
+	if err != nil {
+		t.Fatalf("spec reconcile: %v, want nil", err)
 	}
-	low := strings.ToLower(err.Error())
-	if !strings.Contains(low, "token") && !strings.Contains(low, "serviceaccount") && !strings.Contains(low, "not found") {
-		t.Errorf("error %q does not mention token/SA failure", err)
+	if res.RequeueAfter != permanentRetryInterval {
+		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, permanentRetryInterval)
+	}
+	var got jaasv1.JsonnetSnippet
+	if err := c.Get(context.Background(), key, &got); err != nil {
+		t.Fatalf("get snippet: %v", err)
+	}
+	assertReady(t, &got, metav1.ConditionFalse, ReasonServiceAccountNotFound)
+	if msg := got.Status.Conditions[0].Message; !strings.Contains(msg, missingSA) {
+		t.Errorf("message %q does not name the ServiceAccount", msg)
 	}
 }

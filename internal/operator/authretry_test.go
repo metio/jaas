@@ -304,3 +304,30 @@ func TestClassifyWithdrawFailure_TransientStillRequeues(t *testing.T) {
 		t.Fatal("expected a requeue error")
 	}
 }
+
+// A re-mint that finds no ServiceAccount must stay recognisable through the
+// wrapper, while the 401 keeps classifying the error first.
+func TestRetryUnauthorizedClient_RefreshServiceAccountNotFound(t *testing.T) {
+	stale := &countingClient{errs: []error{unauthorized()}}
+	missing := &tenantServiceAccountNotFoundError{
+		Namespace: "ns", Name: "sa",
+		Err: apierrors.NewNotFound(schema.GroupResource{Resource: "serviceaccounts"}, "sa"),
+	}
+	c := newRetryUnauthorizedClient(stale, "ns", "sa", func(context.Context) (client.Client, error) {
+		return nil, missing
+	})
+
+	err := c.Get(context.Background(), client.ObjectKey{}, &corev1.ConfigMap{})
+	if !apierrors.IsUnauthorized(err) {
+		t.Errorf("error = %v, want an Unauthorized", err)
+	}
+	if got, ok := isTenantServiceAccountNotFound(err); !ok || got != missing {
+		t.Errorf("error = %v, want the missing ServiceAccount reachable through errors.As", err)
+	}
+	if isPermanentAPIError(err) {
+		t.Errorf("error = %v must not read as a permanent API error", err)
+	}
+	if !strings.Contains(err.Error(), "re-minting a token for ServiceAccount ns/sa failed") {
+		t.Errorf("message %q drops the re-mint failure", err)
+	}
+}

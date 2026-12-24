@@ -18,7 +18,7 @@ The snippet omitted `spec.serviceAccountName` AND the operator was started witho
 kubectl --namespace <ns> get jsonnetsnippet <name> --output jsonpath='{.spec.serviceAccountName}'
 ```
 
-Empty? Either the snippet must set it, or the cluster operator must configure a default.
+Empty? Either the snippet must set it, or the cluster operator must configure a default. A ServiceAccount that is set but does not exist reports [ServiceAccountNotFound](/runbooks/serviceaccountnotfound/) instead.
 
 ## Remediation
 
