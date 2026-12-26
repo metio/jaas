@@ -84,9 +84,9 @@ The operator impersonates the tenant ServiceAccount to upsert the
 `ExternalArtifact` it publishes, to patch its status, and to delete it together
 with the snippet. Without `get` and `create` on `externalartifacts`, the first
 reconcile fails with `Reason=RBACDenied`. Without `patch` on
-`externalartifacts/status`, the snippet gets no `Ready` condition, the
-`ExternalArtifact` stays without an artifact, and the operator log repeats the
-forbidden status patch.
+`externalartifacts/status`, a new snippet stays `Ready=Unknown` with
+reason `Pending`, the `ExternalArtifact` stays without an artifact, and the
+operator log repeats the forbidden status patch.
 
 Verify the binding:
 

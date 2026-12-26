@@ -14,7 +14,11 @@ A newly created `JsonnetSnippet` shows `Ready=Unknown` with reason `Pending`
 until its first reconcile writes a verdict. Before this release it showed no
 `Ready` condition in that window. Tooling that took the absence of the condition
 as "not reconciled yet" has to accept `Unknown` as well; `kubectl wait
---for=condition=Ready` and kstatus-based health checks behave as before.
+--for=condition=Ready` behaves as before.
+
+Health checks based on kstatus, such as those of Flux, read a new snippet as
+`InProgress` until that verdict. Without a `Ready` condition they read it as
+`Current`, so they could report it healthy before anything was rendered.
 
 ## 2026.9.25092339
 

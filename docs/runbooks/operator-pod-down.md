@@ -12,7 +12,7 @@ Linked from the `JaaSOperatorPodDown` alert. Fires when at least one jaas pod ha
 ALERTS{alertname="JaaSOperatorPodDown", namespace="<jaas-ns>"}
 ```
 
-- New JsonnetSnippets stay `Ready=Unknown` indefinitely (no controller reconciling them).
+- New JsonnetSnippets get no `Ready` condition, so their `READY` column stays empty (no controller reconciling them).
 - Existing snippets keep serving stale `ExternalArtifact` content (the storage HTTP server may still respond; reconciliation is the part that stopped).
 
 ## Cause

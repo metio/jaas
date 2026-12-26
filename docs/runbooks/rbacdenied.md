@@ -33,7 +33,7 @@ The apiserver returned `Forbidden` on a call the reconciler had to make. Three c
 2. **Library-CR read.** The tenant SA lacks `get` (and typically `list`) on `jsonnetlibraries` in the snippet's namespace.
 3. **ExternalArtifact write.** The tenant SA lacks `get` / `create` / `update` on `externalartifacts`. This is the publish step — the rendered bytes are computed but the operator can't write them back as the impersonating client.
 
-A missing `patch` on `externalartifacts/status` does not show this reason. The snippet gets no `Ready` condition from that reconcile, the `ExternalArtifact` exists without `status.artifact`, and the operator log repeats the forbidden status patch while the reconcile is retried. The Role under [Remediation](#remediation) grants that verb too.
+A missing `patch` on `externalartifacts/status` does not show this reason. That reconcile writes no verdict: a new snippet stays `Ready=Unknown` with reason [`Pending`](/runbooks/pending/), and an existing one keeps its last verdict. The `ExternalArtifact` exists without `status.artifact`, and the operator log repeats the forbidden status patch while the reconcile is retried. The Role under [Remediation](#remediation) grants that verb too.
 
 The `NoMatchError` variant means the apiserver doesn't know about the resource kind at all — typically because the corresponding CRD (usually Flux's source-controller) isn't installed in the cluster.
 
