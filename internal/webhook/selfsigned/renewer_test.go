@@ -284,6 +284,20 @@ func TestRenewer_Run_RejectsEmptyConfig(t *testing.T) {
 			name: "missing VWCClient",
 			r:    &Renewer{CertDir: t.TempDir(), VWCName: "x"},
 		},
+		{
+			name: "validity too short to derive an interval",
+			r: &Renewer{
+				CertDir: t.TempDir(), VWCName: "x", VWCClient: &fakeVWCClient{},
+				Input: Input{Validity: 2 * time.Nanosecond},
+			},
+		},
+		{
+			name: "negative interval",
+			r: &Renewer{
+				CertDir: t.TempDir(), VWCName: "x", VWCClient: &fakeVWCClient{},
+				Interval: -time.Second,
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

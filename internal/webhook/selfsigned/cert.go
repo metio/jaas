@@ -46,7 +46,8 @@ type Input struct {
 
 	// Validity is how long the issued cert is valid for. Defaults to
 	// 365 days. The CA is generated with the same validity so the
-	// chain stays consistent.
+	// chain stays consistent. It counts from NotBefore, which Generate
+	// backdates by a minute when it is zero.
 	Validity time.Duration
 
 	// NotBefore lets tests pin the cert's start time. Production

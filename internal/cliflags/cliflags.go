@@ -12,6 +12,7 @@
 package cliflags
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -56,6 +57,13 @@ const (
 	// where the operator has never reached the apiserver.
 	ReadinessOperatorNever = "never"
 )
+
+// MinWebhookCertValidity is the shortest non-zero --webhook-cert-validity. It
+// sits far above the minute by which selfsigned.Generate backdates a
+// certificate, so an accepted validity never mints an expired one, and with the
+// renewer rotating at a third of the validity it bounds rotation to every 20
+// minutes. Shorter-lived material belongs to cert-manager mode.
+const MinWebhookCertValidity = time.Hour
 
 // Flags holds pointers to every value registered on the FlagSet. run
 // dereferences these after fs.Parse; flaggen never does.
@@ -190,12 +198,53 @@ func validBindAddress(name, addr string) error {
 	return nil
 }
 
+func logLevels() []string  { return []string{"debug", "info", "warn", "error"} }
+func logFormats() []string { return []string{"json", "text"} }
+
+func validEnum(name, val string, allowed []string) error {
+	if !slices.Contains(allowed, val) {
+		return fmt.Errorf("%s must be one of %v, got %q", name, allowed, val)
+	}
+	return nil
+}
+
+// ValidateEvalLimits rejects a negative --max-stack or --evaluation-timeout,
+// which evaluation would otherwise read as "engine default" and "no deadline".
+// Zero is the documented way to ask for either.
+func ValidateEvalLimits(maxStack int, evaluationTimeout time.Duration) error {
+	if maxStack < 0 {
+		return fmt.Errorf("--max-stack must be >= 0, got %d", maxStack)
+	}
+	if evaluationTimeout < 0 {
+		return fmt.Errorf("--evaluation-timeout must be >= 0, got %s", evaluationTimeout)
+	}
+	return nil
+}
+
+// ValidateLogging rejects a --log-level or --log-format the logger does not
+// know, for which it would otherwise silently fall back to its default.
+func ValidateLogging(level, format string) error {
+	if err := validEnum("--log-level", level, logLevels()); err != nil {
+		return err
+	}
+	return validEnum("--log-format", format, logFormats())
+}
+
+// Validate reports the first invalid flag value or combination it can judge
+// from the flags alone, so misuse is a usage error before run touches storage
+// or a cluster.
 func (f *Flags) Validate() error {
+	if err := ValidateEvalLimits(*f.MaxStack, *f.EvaluationTimeout); err != nil {
+		return err
+	}
+	if err := ValidateLogging(*f.LogLevel, *f.LogFormat); err != nil {
+		return err
+	}
+
 	nonNegInts := []struct {
 		name string
 		val  int
 	}{
-		{"--max-stack", *f.MaxStack},
 		{"--max-concurrent-evals", *f.MaxConcurrentEvals},
 		{"--rerender-burst", *f.RerenderBurst},
 	}
@@ -254,7 +303,6 @@ func (f *Flags) Validate() error {
 		{"--read-timeout", *f.ReadTimeout},
 		{"--management-write-timeout", *f.ManagementWriteTimeout},
 		{"--management-read-timeout", *f.ManagementReadTimeout},
-		{"--evaluation-timeout", *f.EvaluationTimeout},
 		{"--shutdown-delay", *f.ShutdownDelay},
 		{"--max-withdraw-wait", *f.MaxWithdrawWait},
 		{"--artifact-gc-grace", *f.ArtifactGCGrace},
@@ -269,28 +317,34 @@ func (f *Flags) Validate() error {
 			return fmt.Errorf("%s must be >= 0, got %s", d.name, d.val)
 		}
 	}
+	if v := *f.WebhookCertValidity; v != 0 && v < MinWebhookCertValidity {
+		return fmt.Errorf("--webhook-cert-validity must be 0 (the one-year default) or at least %s, got %s", MinWebhookCertValidity, v)
+	}
 
 	if r := *f.TracingSampleRatio; r < 0 || r > 1 {
 		return fmt.Errorf("--tracing-sample-ratio must be in 0.0..1.0, got %v", r)
 	}
 
 	// Enumerated flags — an out-of-set value would otherwise fail deep in
-	// startup (or, for log-level/format, silently fall back) instead of as a
-	// clean usage error.
+	// startup instead of as a clean usage error.
 	enums := []struct {
 		name, val string
 		allowed   []string
 	}{
-		{"--log-level", *f.LogLevel, []string{"debug", "info", "warn", "error"}},
-		{"--log-format", *f.LogFormat, []string{"json", "text"}},
 		{"--webhook-cert-mode", *f.WebhookCertMode, []string{"cert-manager", "self-signed"}},
 		{"--storage-backend", *f.StorageBackend, []string{"local", "s3"}},
 		{"--readiness-requires-operator", *f.ReadinessRequiresOperator, []string{ReadinessOperatorOnce, ReadinessOperatorNever}},
 	}
 	for _, e := range enums {
-		if !slices.Contains(e.allowed, e.val) {
-			return fmt.Errorf("%s must be one of %v, got %q", e.name, e.allowed, e.val)
+		if err := validEnum(e.name, e.val, e.allowed); err != nil {
+			return err
 		}
+	}
+
+	// The issued CA is stamped into the named ValidatingWebhookConfiguration,
+	// so self-signed mode cannot work without its name.
+	if *f.EnableFluxIntegration && *f.EnableWebhook && *f.WebhookCertMode == "self-signed" && *f.WebhookVWCName == "" {
+		return errors.New("invalid --webhook-validating-config-name: required when --webhook-cert-mode=self-signed")
 	}
 
 	return nil
@@ -346,7 +400,7 @@ func Register(fs *pflag.FlagSet, maxConcurrentEvalsDefault DefaultFunc) *Flags {
 	f.WebhookServiceName = fs.String("webhook-service-name", "jaas-webhook", "Service name the webhook is reachable through. Used to build cert SANs when --webhook-cert-mode=self-signed.")
 	f.WebhookServiceNamespace = fs.String("webhook-service-namespace", "", "Namespace the webhook Service lives in. Empty falls back to --leader-election-namespace, then to in-cluster downward API.")
 	f.WebhookVWCName = fs.String("webhook-validating-config-name", "", "Name of the ValidatingWebhookConfiguration whose caBundle this operator patches. Required when --webhook-cert-mode=self-signed.")
-	f.WebhookCertValidity = fs.Duration("webhook-cert-validity", 365*24*time.Hour, "Validity of the self-signed serving cert. Operators that want short-lived rotation should use cert-manager instead.")
+	f.WebhookCertValidity = fs.Duration("webhook-cert-validity", 365*24*time.Hour, "Validity of the self-signed serving cert: 0 for the one-year default, otherwise at least 1h. Operators that want short-lived rotation should use cert-manager instead.")
 	f.LeaderElection = fs.Bool("leader-election", true, "Enable controller-runtime leader election so only one operator replica reconciles at a time. Honored only when --enable-flux-integration is set.")
 	f.LeaderElectionID = fs.String("leader-election-id", "jaas-operator", "Lease object name used for leader election. Must be unique across JaaS installations sharing a namespace.")
 	f.LeaderElectionNamespace = fs.String("leader-election-namespace", "", "Namespace holding the leader-election Lease. Empty defaults to the operator pod's namespace.")

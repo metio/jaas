@@ -62,7 +62,8 @@ type Renewer struct {
 
 	// Interval is how often the renewer fires. Zero defaults to
 	// Input.Validity / 3 (e.g. 30 days for a 90-day cert) — well
-	// inside the kubelet/certwatcher refresh windows.
+	// inside the kubelet/certwatcher refresh windows. Run returns an
+	// error when the resulting interval is not positive.
 	Interval time.Duration
 
 	// GuardDelay is how long renewOnce waits between writing the
@@ -132,6 +133,10 @@ func (r *Renewer) Run(ctx context.Context) error {
 			validity = 365 * 24 * time.Hour
 		}
 		interval = validity / 3
+	}
+
+	if interval <= 0 {
+		return fmt.Errorf("renewer: interval must be positive, got %s", interval)
 	}
 
 	ticker := time.NewTicker(interval)
