@@ -87,7 +87,8 @@ Then layer options on, in roughly this order of need:
   `flux push artifact` (an image with multiple layers is not consumed correctly).
   See the [creating-sources](https://jaas.projects.metio.wtf/usage/creating-sources/) guide.
 - The operator renders under **`spec.serviceAccountName`** impersonation; that
-  ServiceAccount needs the tenant RBAC (write `externalartifacts`; read referenced
+  ServiceAccount needs the tenant RBAC (get, create, update, patch and delete
+  `externalartifacts` and patch `externalartifacts/status`; read referenced
   `jsonnetlibraries` and Flux source kinds). Without `serviceAccountName`, the
   operator's `--default-service-account` is used; if that is empty, the snippet is
   rejected.

@@ -12,13 +12,14 @@ metadata:
   namespace: monitoring
 spec:
   serviceAccountName: dashboards-tenant
-  entryFile: dashboards/api-latency.jsonnet
+  entryFile: api-latency.jsonnet
 
   # Pull the snippet bytes from Flux's GitRepository.
   sourceRef:
     kind: GitRepository
     name: dashboards-source
-    # Only walk the dashboards/ subtree of the artifact.
+    # Only walk the dashboards/ subtree of the artifact. entryFile is
+    # relative to it.
     path: dashboards/
 
   # Operator-level ext-vars (set via --ext-var on the operator) flow

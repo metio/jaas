@@ -42,8 +42,9 @@ This is a compact cheat-sheet.
 - Library alias field is `importPath`, not `as`.
 - An `OCIRepository` source artifact must be a **single layer** (`flux push
   artifact`).
-- The snippet's ServiceAccount needs RBAC: write `externalartifacts`; read any
-  referenced `jsonnetlibraries` and Flux source kinds.
+- The snippet's ServiceAccount needs RBAC: get, create, update, patch and delete
+  `externalartifacts` and patch `externalartifacts/status`; read any referenced
+  `jsonnetlibraries` and Flux source kinds.
 - Source nested deeper than 1,000 levels (brackets plus open `local`, `if`,
   `function`, unary operators, ...) fails evaluation before it is parsed, on
   every path; an MCP eval call carries at most 1 MiB of source.

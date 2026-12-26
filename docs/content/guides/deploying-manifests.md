@@ -45,8 +45,8 @@ metadata:
   name: manifests-tenant
 rules:
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

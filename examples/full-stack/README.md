@@ -50,7 +50,7 @@ The example is wired for a repo organised like this:
 ```text
 <repo root>/
 └── dashboards/
-    ├── api-latency.jsonnet   ← matches spec.entryFile in 03-jsonnetsnippet.yaml
+    ├── api-latency.jsonnet   ← spec.entryFile in 03-jsonnetsnippet.yaml, relative to spec.sourceRef.path
     ├── error-rate.jsonnet
     └── ...
 ```
@@ -58,7 +58,7 @@ The example is wired for a repo organised like this:
 Minimum requirements:
 
 - A `dashboards/` subdirectory (the `ignore:` rule in `02-gitrepository.yaml` strips everything else from the published artifact — narrows what JaaS has to download and evaluate).
-- A `.jsonnet` file at the path the JsonnetSnippet's `spec.entryFile` names. For the bundled `03-jsonnetsnippet.yaml`, that's `dashboards/api-latency.jsonnet`.
+- A `.jsonnet` file at the path the JsonnetSnippet's `spec.entryFile` names. For the bundled `03-jsonnetsnippet.yaml`, that's `api-latency.jsonnet`, resolved under `spec.sourceRef.path: dashboards/`.
 - The entry file must evaluate to a Grafana-dashboard-compatible JSON object — typically by importing a helper (grafonnet / docsonnet) that produces one.
 
 A minimal placeholder snippet that proves the wiring:
@@ -89,7 +89,7 @@ kubectl apply -f 04-grafanadashboard.yaml
 
 ### 01-tenant-rbac.yaml
 
-A `ServiceAccount` named `dashboards-tenant` plus a `Role` granting `get` on `GitRepository`. The JsonnetSnippet's `spec.serviceAccountName` points at this SA, so the JaaS operator impersonates it for every Kubernetes call done on behalf of the snippet. Without this, the operator can't read the GitRepository and the reconcile fails with `Forbidden`.
+A `ServiceAccount` named `dashboards-tenant` plus a `Role` granting `get` on `GitRepository`, `get`, `create`, `update`, `patch` and `delete` on `ExternalArtifact`, and `patch` on its status. The JsonnetSnippet's `spec.serviceAccountName` points at this SA, so the JaaS operator impersonates it for every Kubernetes call done on behalf of the snippet. Without this, the operator can't read the GitRepository or publish the `ExternalArtifact`, and the snippet reports `Ready=False` with reason `RBACDenied`.
 
 ### 02-gitrepository.yaml
 
@@ -99,7 +99,7 @@ A Flux `GitRepository` pointing at an arbitrary public repo. Replace the `url` w
 
 The actual JaaS workload:
 
-- `spec.sourceRef` points at the GitRepository — JaaS fetches the artifact, untars it, picks up `dashboards/api-latency.jsonnet` per `spec.entryFile`, evaluates it, and writes the resulting JSON into an `ExternalArtifact` named after the snippet.
+- `spec.sourceRef` points at the GitRepository — JaaS fetches the artifact, untars the `dashboards/` subtree named by `spec.sourceRef.path`, evaluates `api-latency.jsonnet` in it per `spec.entryFile`, and writes the resulting JSON into an `ExternalArtifact` named after the snippet.
 - `spec.history: 5` keeps the last 5 published revisions in storage so a downstream consumer can pin to a previous sha256 (useful for rollback).
 - `spec.interval: 5m` re-renders every five minutes even if no watch event fires (catches drift in env-vars or OCI libraries).
 

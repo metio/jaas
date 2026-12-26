@@ -6,7 +6,9 @@
 # — the prefix "grafana" matches the LibraryRef's `importPath` field.
 #
 # Library lookup happens through the tenant's impersonating client, so
-# the snippet's ServiceAccount needs `get` on the library kind.
+# the snippet's ServiceAccount needs `get` on the library kind, next to
+# the verbs every tenant needs: get, create, update, patch and delete on
+# externalartifacts and patch on externalartifacts/status.
 
 apiVersion: v1
 kind: ServiceAccount
@@ -24,6 +26,11 @@ rules:
   - apiGroups: [jaas.metio.wtf]
     resources: [jsonnetlibraries]
     verbs: [get]
+  # The operator writes, and on snippet deletion removes, the published
+  # ExternalArtifact as this ServiceAccount.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

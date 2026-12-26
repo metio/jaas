@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: 0BSD
 #
 # The tenant ServiceAccount the JsonnetSnippet impersonates plus the
-# RBAC it needs to read the GitRepository source. JaaS mints a Bearer
-# token via the SA TokenRequest API on every reconcile and bounds every
-# tenant-side API call to this SA's permissions.
+# RBAC it needs to read the GitRepository source and to publish the
+# ExternalArtifact. JaaS mints a Bearer token via the SA TokenRequest API
+# on every reconcile and bounds every tenant-side API call to this SA's
+# permissions.
 
 apiVersion: v1
 kind: Namespace
@@ -30,6 +31,11 @@ rules:
   - apiGroups: [source.toolkit.fluxcd.io]
     resources: [gitrepositories]
     verbs: [get]
+  # The operator writes, and on snippet deletion removes, the published
+  # ExternalArtifact as this ServiceAccount.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
