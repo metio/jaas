@@ -28,7 +28,7 @@ metadata:
   namespace: default
 spec:
   serviceAccountName: dashboards-tenant
-  entryFile: dashboards/api-latency.jsonnet
+  entryFile: api-latency.jsonnet
   sourceRef:
     kind: GitRepository      # or OCIRepository, or Bucket
     name: dashboards-source
@@ -46,8 +46,9 @@ operator fetches. There is no packaging or layer constraint — the operator
 extracts whatever files the commit contains.
 
 1. Lay out your Jsonnet files in a directory. File names and the directory
-   structure carry over verbatim into the snippet's file tree, so place the
-   entry file where `spec.entryFile` expects it:
+   structure carry over into the snippet's file tree. `spec.entryFile` names the
+   entry file relative to `sourceRef.path` when that is set, and relative to the
+   repository root when it is not:
 
    ```text
    dashboards/
@@ -102,7 +103,7 @@ extracts whatever files the commit contains.
      namespace: default
    spec:
      serviceAccountName: dashboards-tenant
-     entryFile: dashboards/api-latency.jsonnet
+     entryFile: api-latency.jsonnet
      sourceRef:
        kind: GitRepository
        name: dashboards-source

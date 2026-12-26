@@ -47,8 +47,8 @@ metadata:
   name: dashboards-tenant
 rules:
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
   - apiGroups: [jaas.metio.wtf]
     resources: [jsonnetlibraries]
     verbs: [get]

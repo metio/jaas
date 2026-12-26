@@ -8,6 +8,9 @@
 # Requires: Flux source-controller installed and watching the
 # referenced GitRepository. The tenant ServiceAccount needs:
 #   - get on gitrepositories.source.toolkit.fluxcd.io
+#   - get, create, update, patch and delete on
+#     externalartifacts.source.toolkit.fluxcd.io and patch on its status
+#     subresource, to publish the result
 #   - the ability to fetch the GitRepository's status.artifact.url
 #     (which is in-cluster HTTP from source-controller; no extra RBAC
 #     beyond network reachability).
@@ -28,6 +31,11 @@ rules:
   - apiGroups: [source.toolkit.fluxcd.io]
     resources: [gitrepositories]
     verbs: [get]
+  # The operator writes, and on snippet deletion removes, the published
+  # ExternalArtifact as this ServiceAccount.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -64,10 +72,11 @@ metadata:
   namespace: default
 spec:
   serviceAccountName: dashboards-tenant
-  entryFile: dashboards/api-latency.jsonnet
+  entryFile: api-latency.jsonnet
   sourceRef:
     kind: GitRepository
     name: dashboards-source
     # Optional sub-path filter: only files under this prefix in the
-    # source tree are fetched. Omit to pull the whole repository.
+    # source tree are fetched, and entryFile is relative to it. Omit to
+    # pull the whole repository.
     path: dashboards/

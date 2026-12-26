@@ -69,7 +69,7 @@ metadata:
   namespace: default
 spec:
   serviceAccountName: dashboards-tenant
-  entryFile: dashboards/api-latency.jsonnet
+  entryFile: api-latency.jsonnet
   sourceRef:
     kind: GitRepository
     name: dashboards-source
@@ -77,15 +77,17 @@ spec:
 ```
 
 `spec.sourceRef.path` narrows extraction to a subdirectory of the artifact's
-tarball. Empty means the whole tree. The tenant ServiceAccount needs `get` on
-the referenced source kind — see [Tenancy and RBAC](/security/tenancy-and-rbac/).
+tarball, and `spec.entryFile` is then relative to that subdirectory: the snippet
+above evaluates `dashboards/api-latency.jsonnet` of the repository. An empty path
+means the whole tree. The tenant ServiceAccount needs `get` on the referenced
+source kind — see [Tenancy and RBAC](/security/tenancy-and-rbac/).
 
 ### The entry file and multi-snippet trees
 
-`spec.entryFile` names the file — relative to the resolved source root — that
-go-jsonnet evaluates. It defaults to `main.jsonnet`. The field is restricted to
-relative `[A-Za-z0-9._/-]+` paths with no `..` segments, so it cannot traverse
-out of the extracted tree.
+`spec.entryFile` names the file that go-jsonnet evaluates, relative to the
+resolved source root — the `sourceRef.path` subtree when one is set. It defaults
+to `main.jsonnet`. The field is restricted to relative `[A-Za-z0-9._/-]+` paths
+with no `..` segments, so it cannot traverse out of the extracted tree.
 
 One Flux source often carries many snippets. A shared dashboards repository, for
 example, holds one `.jsonnet` file per dashboard. Rather than one source per

@@ -23,6 +23,34 @@ metadata:
   namespace: default
 
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hello-world-tenant
+  namespace: default
+rules:
+  # The operator writes, and on snippet deletion removes, the published
+  # ExternalArtifact as this ServiceAccount.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hello-world-tenant
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: hello-world-tenant
+    namespace: default
+roleRef:
+  kind: Role
+  name: hello-world-tenant
+  apiGroup: rbac.authorization.k8s.io
+
+---
 apiVersion: jaas.metio.wtf/v1
 kind: JsonnetSnippet
 metadata:
