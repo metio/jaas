@@ -232,13 +232,33 @@ func unionPaths(a, b map[string]string) []string {
 // side is which.
 func unifiedDiff(path, fromRev, toRev, a, b string) string {
 	text, _ := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
-		A:        difflib.SplitLines(a),
-		B:        difflib.SplitLines(b),
+		A:        splitLines(a),
+		B:        splitLines(b),
 		FromFile: fmt.Sprintf("%s (%s)", path, shortRev(fromRev)),
 		ToFile:   fmt.Sprintf("%s (%s)", path, shortRev(toRev)),
 		Context:  3,
 	})
 	return text
+}
+
+// splitLines splits file content into the newline-terminated elements difflib
+// diffs and prints verbatim. Empty content has no lines, so an absent side
+// counts as zero lines in the hunk header. The newline ending the content closes
+// its last line and opens no further one. An unterminated last line carries git's
+// "\ No newline at end of file" marker, which keeps it distinct from the same
+// line with its newline. difflib.SplitLines appends a newline to the last element
+// instead, which adds a blank line to empty and to newline-terminated content.
+func splitLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	lines := strings.SplitAfter(s, "\n")
+	last := len(lines) - 1
+	if lines[last] == "" {
+		return lines[:last]
+	}
+	lines[last] += "\n\\ No newline at end of file\n"
+	return lines
 }
 
 // shortRev trims the sha256: prefix and abbreviates to 12 hex chars for display.

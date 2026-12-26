@@ -11,6 +11,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -445,6 +446,26 @@ func TestUnifiedDiff_NoPhantomLines(t *testing.T) {
 				if line == "+\n" || line == "-\n" || line == " \n" {
 					t.Errorf("diff holds a phantom blank line %q:\n%s", line, got)
 				}
+			}
+		})
+	}
+}
+
+func TestSplitLines(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{name: "empty content has no lines"},
+		{name: "terminated line", in: "a\n", want: []string{"a\n"}},
+		{name: "unterminated last line carries the marker", in: "a\nb", want: []string{"a\n", "b\n\\ No newline at end of file\n"}},
+		{name: "a real blank line survives", in: "\n", want: []string{"\n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := splitLines(tt.in); !slices.Equal(got, tt.want) {
+				t.Errorf("splitLines(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}
