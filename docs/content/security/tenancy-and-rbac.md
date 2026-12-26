@@ -74,12 +74,12 @@ rules:
 
 Notes on each rule:
 
-- The `externalartifacts` write verbs (`create`, `update`, `patch`, `delete`) are
-  mandatory, and so is `patch` on `externalartifacts/status`, which carries the
-  artifact's URL and digest. `delete` withdraws the artifact when its snippet is
-  deleted. The operator writes the published artifact CR through the
-  impersonating client on purpose, so one tenant Role governs both source-side
-  reads and artifact-side writes.
+- Publishing needs `get`, `create` and `update` on `externalartifacts`, and
+  `patch` on `externalartifacts/status`, which carries the artifact's URL and
+  digest. `delete` withdraws the artifact when its snippet is deleted. The
+  operator writes the published artifact CR through the impersonating client on
+  purpose, so one tenant Role governs both source-side reads and artifact-side
+  writes.
 - The `jsonnetlibraries` rule is needed only when a snippet references libraries
   through `spec.libraries`. See [snippet sources](/operator/snippet-sources/) for how
   libraries reach a snippet.

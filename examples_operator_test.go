@@ -161,9 +161,11 @@ func TestExamples_TenantRolesGrantPublisherVerbs(t *testing.T) {
 			{fluxSourceGroup, "externalartifacts", "create"},
 			{fluxSourceGroup, "externalartifacts", "update"},
 			// Publisher.writeStatus goes through the Flux patch helper, which
-			// patches the object and its status subresource.
-			{fluxSourceGroup, "externalartifacts", "patch"},
+			// patches only the status subresource, since only status fields
+			// change there.
 			{fluxSourceGroup, "externalartifacts/status", "patch"},
+			// Part of the documented tenant Role; publishing works without it.
+			{fluxSourceGroup, "externalartifacts", "patch"},
 			// Publisher.Withdraw deletes the artifact with the snippet.
 			{fluxSourceGroup, "externalartifacts", "delete"},
 		}
