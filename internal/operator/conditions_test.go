@@ -7,6 +7,9 @@ package operator
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -70,6 +73,46 @@ func TestAllReasons_CoversEveryConstant(t *testing.T) {
 	}
 	if len(declared) != len(AllReasons) {
 		t.Errorf("conditions.go declares %d Reason* constants but AllReasons has %d entries — keep them in sync.\n  declared: %v\n  AllReasons (len %d)", len(declared), len(AllReasons), declared, len(AllReasons))
+	}
+}
+
+// TestAllReasons_HaveAReferenceOutsideTheirDeclaration fails for a Reason the
+// docs and runbooks describe but no code sets. conditions.go declares and
+// lists the constants and happyReasonsNoRunbook only classifies them, so a
+// mention in either is no writer.
+func TestAllReasons_HaveAReferenceOutsideTheirDeclaration(t *testing.T) {
+	_, here, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(here), "*.go"))
+	if err != nil {
+		t.Fatalf("list package files: %v", err)
+	}
+	referenced := map[string]bool{}
+	fset := token.NewFileSet()
+	for _, path := range files {
+		if name := filepath.Base(path); name == "conditions.go" || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ValueSpec:
+				return n.Names[0].Name != "happyReasonsNoRunbook"
+			case *ast.Ident:
+				referenced[n.Name] = true
+			}
+			return true
+		})
+	}
+	for _, reason := range AllReasons {
+		if !referenced["Reason"+reason] {
+			t.Errorf("Reason%s is declared but nothing in the package uses it", reason)
+		}
 	}
 }
 
