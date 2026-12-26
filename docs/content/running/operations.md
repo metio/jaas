@@ -83,8 +83,8 @@ window — it is explicit operator intent, not a race-protection mechanism.
 ### Orphaned `.tmp` sweep (`--storage-sweep-interval`, `--storage-sweep-max-tmp-age`)
 
 A `Put` that dies between writing the tempfile and the atomic rename leaves a
-`<rev>.tar.gz.tmp` residue. The sweep goroutine runs on a ticker (default every
-`10m`) and removes `.tmp` files older than `--storage-sweep-max-tmp-age`
+`sha256-<hex>.tar.gz.tmp` residue. The sweep goroutine runs on a ticker
+(default every `10m`) and removes `.tmp` files older than `--storage-sweep-max-tmp-age`
 (default `30m`). The age floor ensures live writers are never raced.
 
 Set `--storage-sweep-interval 0` to disable the sweep entirely. The
@@ -186,9 +186,9 @@ Key signals to watch:
   [Degraded operator](#degraded-operator).
 - `jaas_storage_sweep_failures_total` — non-zero means the sweep goroutine is
   erroring; investigate storage backend health.
-- `jaas_snippet_reconcile_total{status!="Synced"}` — elevated rate means
-  snippets are failing to render; cross-reference with the `reason` label and
-  the relevant runbook.
+- `jaas_snippet_reconcile_total{status="False",reason!~"Suspended|Pending"}` —
+  elevated rate means snippets are failing to render; cross-reference with
+  the `reason` label and the relevant runbook.
 - `JaaSControllerWorkqueueDepthHigh` PrometheusRule alert — workqueue is backing
   up; the operator cannot keep up with the reconcile rate.
 - `/ready` probe on the management port (default `8081`) — `503` after startup

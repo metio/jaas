@@ -140,7 +140,7 @@ kubectl --namespace default get jsonnetsnippet hello
 ```shell
 kubectl --namespace default get jsonnetsnippet hello
 # NAME    READY   URL                                                                                    AGE
-# hello   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/hello/<sha256>.tar.gz   5s
+# hello   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/hello/sha256-<hex>.tar.gz   5s
 ```
 
 The `URL` column is the artifact's address. If `READY` is `False`, describe the
@@ -157,7 +157,7 @@ The `ExternalArtifact` is the resource downstream Flux consumers read:
 kubectl --namespace default get externalartifact hello -o yaml
 # status:
 #   artifact:
-#     url: http://jaas-storage.jaas-system.svc.cluster.local:8082/default/hello/<sha256>.tar.gz
+#     url: http://jaas-storage.jaas-system.svc.cluster.local:8082/default/hello/sha256-<hex>.tar.gz
 #     digest: sha256:<hex>
 #     revision: sha256:<hex>
 #     size: <bytes>

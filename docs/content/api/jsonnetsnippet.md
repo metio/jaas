@@ -108,7 +108,7 @@ Every reason string is wire-stable — runbooks key off these values.
 | Reason | Status | Description |
 |---|---|---|
 | `Synced` | True | Most recent reconcile completed end-to-end and produced a publishable artifact. This is the source-controller-style success reason — JaaS produces an artifact — distinct from the `Succeeded` reason that apply-style controllers report. |
-| `Pending` | False | Snippet observed but not yet reconciled (transient). |
+| `Pending` | Unknown | The operator observed the snippet, and its first reconcile has not written a verdict yet. No event; not counted in `jaas_snippet_reconcile_total`. |
 | `Suspended` | False | `spec.suspend` is `true`; evaluation is paused. |
 | `InvalidSpec` | False | Spec-level validation failure (missing `main.jsonnet`, invalid source combination, etc.). |
 | `LibraryNotFound` | False | A `spec.libraries` entry references a `JsonnetLibrary` CR that cannot be found. |
@@ -130,12 +130,6 @@ Each reason has a remediation page at `/runbooks/<reason-lowercased>/`. See [Ope
 ## Triggering a reconcile
 
 The controller re-renders a snippet on every watch event and, when `spec.interval` is set, on that cadence. To force an immediate out-of-band reconcile — for example after changing an operator-level external variable that lives outside the watched graph — stamp the Flux-convention `reconcile.fluxcd.io/requestedAt` annotation with a fresh token:
-
-```shell
-flux reconcile source chart jsonnetsnippet/my-snippet --namespace team-a
-```
-
-or, without the Flux CLI:
 
 ```shell
 kubectl annotate jsonnetsnippet/my-snippet --namespace team-a \

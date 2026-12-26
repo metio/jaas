@@ -153,7 +153,7 @@ Deployment.
 ```shell
 kubectl --namespace default get jsonnetsnippet web-app
 # NAME      READY   URL                                                                                     AGE
-# web-app   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/web-app/<sha256>.tar.gz  5s
+# web-app   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/web-app/sha256-<hex>.tar.gz  5s
 ```
 
 If `READY` is `False`, describe the snippet — the Ready condition's `Reason` and

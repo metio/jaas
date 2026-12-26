@@ -8,6 +8,14 @@ This page lists the actions required when upgrading JaaS. A release with no
 section here needs no migration — a plain `helm upgrade` (or new image tag)
 suffices.
 
+## 2026.12.28
+
+A newly created `JsonnetSnippet` shows `Ready=Unknown` with reason `Pending`
+until its first reconcile writes a verdict. Before this release it showed no
+`Ready` condition in that window. Tooling that took the absence of the condition
+as "not reconciled yet" has to accept `Unknown` as well; `kubectl wait
+--for=condition=Ready` and kstatus-based health checks behave as before.
+
 ## 2026.9.25092339
 
 An operator that cannot reach the apiserver no longer ends the process. The pod

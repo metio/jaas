@@ -118,7 +118,7 @@ the storage Service and fetch one tarball:
 
 ```shell
 kubectl --namespace <jaas-ns> port-forward svc/jaas-storage 8082:8082 &
-curl -fsSL http://localhost:8082/<namespace>/<snippet>/<rev>.tar.gz | wc -c
+curl -fsSL http://localhost:8082/<namespace>/<snippet>/sha256-<hex>.tar.gz | wc -c
 ```
 
 A non-zero byte count and a `2xx` status mean the artifact is recovered and

@@ -1,34 +1,42 @@
 ---
 title: Pending
-description: The snippet has been observed by the operator but its first reconcile pass has not yet completed
+description: The operator has observed the snippet, but its first reconcile has not written a verdict yet
 tags: [runbooks, troubleshooting, lifecycle]
 ---
 
 ## Symptom
 
-`kubectl get jsonnetsnippet` shows `READY=Unknown` (or `False` with `REASON=Pending`) immediately after the snippet was created or its spec was updated.
+`kubectl get jsonnetsnippet --output wide` shows `READY=Unknown` and `REASON=Pending` on a newly created snippet.
 
 ## Cause
 
-The operator has observed the CR but hasn't completed its first reconcile pass yet. Transient by design.
+The operator has observed the snippet, and its first reconcile has not written a verdict yet. Transient by design: the first verdict replaces `Pending` with `Synced` or a failure reason, and a snippet that has a verdict never returns to `Pending`.
 
 ## Diagnosis
 
+Read when the snippet became `Pending`:
+
 ```shell
-kubectl --namespace <ns> describe jsonnetsnippet <name>
+kubectl --namespace <ns> get jsonnetsnippet <name> \
+  --output jsonpath='{.status.conditions[?(@.type=="Ready")].lastTransitionTime}'
 ```
 
-If the timestamp on the `Pending` condition is older than ~30 seconds, the operator is either:
+If that is more than ~30 seconds ago, check in this order:
 
-- not running (`kubectl --namespace <jaas-namespace> get pods`)
-- backed up on its work queue (check `kubectl --namespace <jaas-namespace> logs deploy/jaas` and the `workqueue_depth` metric)
-- not the leader (multi-replica install, `kubectl --namespace <jaas-namespace> get lease` shows the holder)
+1. **The operator runs.** `kubectl --namespace <jaas-ns> get pods` lists a running pod, `jaas_operator_available` is `1`, and `GET /operator` on the management port answers `200`. Otherwise, follow [operator-unavailable](/runbooks/operator-unavailable/).
+2. **A live replica holds the lease.** `kubectl --namespace <jaas-ns> get lease` shows the holder. Only that replica reconciles.
+3. **The evaluation is not held back by the concurrency cap.** `kubectl --namespace <ns> describe jsonnetsnippet <name>` shows `EvalUnavailable` Warning events, and `jaas_snippet_eval_unavailable_total` climbs, while the cap is full.
+4. **The snippet is not rate-limited.** The same command shows `RateLimited` Warning events when the per-snippet re-render budget is spent.
+
+Neither `EvalUnavailable` nor `RateLimited` touches the Ready condition, so the snippet stays `Pending` until an evaluation goes through.
 
 ## Remediation
 
 If transient, wait. If persistent:
 
-- restart the operator: `kubectl --namespace <jaas-namespace> rollout restart deploy/jaas`
-- inspect the operator's logs for errors
+- Read the operator's logs for errors: `kubectl --namespace <jaas-ns> logs deploy/jaas`.
+- Restart the operator: `kubectl --namespace <jaas-ns> rollout restart deploy/jaas`.
+- On `EvalUnavailable`, raise `--max-concurrent-evals` or find the snippet that occupies the slots; see [eval-saturation](/runbooks/eval-saturation/).
+- On `RateLimited`, raise `--rerender-rate` or `--rerender-burst`.
 
-If the snippet is stuck in `Pending` because the work queue is saturated, increase replicas (with leader election ON) or raise the rate-limiter budget (`--rerender-rate`, `--rerender-burst`).
+Adding replicas does not help: only the lease holder reconciles, one snippet at a time.
