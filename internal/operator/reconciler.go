@@ -330,9 +330,10 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 }
 
 // markPending writes Ready=Unknown/Pending on a snippet no reconcile has judged
-// yet. It leaves status.observedGeneration and status.lastHandledReconcileAt
-// alone, so kstatus readers keep seeing the snippet as in progress, and it
-// emits no event and counts no reconcile outcome, since both report verdicts.
+// yet. The Unknown status is what makes kstatus readers see the snippet as in
+// progress; without a Ready condition they read it as current. The mark leaves
+// status.observedGeneration and status.lastHandledReconcileAt alone, emits no
+// event and counts no reconcile outcome, since all of these report verdicts.
 func (r *SnippetReconciler) markPending(ctx context.Context, snip *jaasv1.JsonnetSnippet) error {
 	helper, err := fluxpatch.NewHelper(snip, r.Client)
 	if err != nil {
