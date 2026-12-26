@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"github.com/metio/jaas/internal/handler"
+	"github.com/metio/jaas/internal/mcp"
 	"github.com/metio/jaas/internal/operator"
 	"github.com/metio/jaas/internal/storage"
 	"k8s.io/client-go/rest"
@@ -1883,5 +1885,93 @@ func TestNewMCPHTTPServer_BoundsOnlyHeaderRead(t *testing.T) {
 	}
 	if srv.Addr != ":8084" {
 		t.Errorf("Addr = %q", srv.Addr)
+	}
+}
+
+// openMCPStream initializes an MCP session at url and opens its standalone SSE
+// stream, returning once the server is holding the stream open.
+func openMCPStream(t *testing.T, client *http.Client, url string) {
+	t.Helper()
+	const protocolVersion = "2025-06-18"
+	do := func(method, accept, session, body string, wantStatus int) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("build %s request: %v", method, err)
+		}
+		req.Header.Set("Accept", accept)
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+			req.Header.Set("Mcp-Protocol-Version", protocolVersion)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, url, err)
+		}
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		if resp.StatusCode != wantStatus {
+			t.Fatalf("%s %s: status = %d, want %d", method, url, resp.StatusCode, wantStatus)
+		}
+		return resp
+	}
+	post := func(session, body string, wantStatus int) http.Header {
+		t.Helper()
+		resp := do(http.MethodPost, "application/json, text/event-stream", session, body, wantStatus)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatalf("read POST response: %v", err)
+		}
+		return resp.Header
+	}
+
+	header := post("", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+protocolVersion+
+		`","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`, http.StatusOK)
+	session := header.Get("Mcp-Session-Id")
+	if session == "" {
+		t.Fatal("initialize response carries no Mcp-Session-Id")
+	}
+	post(session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, http.StatusAccepted)
+
+	stream := do(http.MethodGet, "text/event-stream", session, "", http.StatusOK)
+	// The SDK flushes a comment line once the stream is acquired, so reading it
+	// proves the handler is parked on the stream.
+	line, err := bufio.NewReader(stream.Body).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read first stream line: %v", err)
+	}
+	if !strings.HasPrefix(line, ":") {
+		t.Fatalf("first stream line = %q, want an SSE comment", line)
+	}
+}
+
+// A connected MCP client keeps an SSE stream open for the whole session, and
+// http.Server.Shutdown waits for active requests without cancelling them, so
+// the server has to end the stream itself.
+func TestNewMCPHTTPServer_ShutdownEndsOpenStream(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv := newMCPHTTPServer(listener.Addr().String(), mcp.NewHTTPHandler(mcp.Config{Version: "test", Logger: discardLogger()}))
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(listener) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	// Shutdown waits 5s on a connection that never sent a request, and a client
+	// transport may leave such a spare dial behind. A dedicated transport whose
+	// idle connections are closed first keeps the bound below meaningful.
+	transport := &http.Transport{}
+	openMCPStream(t, &http.Client{Transport: transport}, "http://"+listener.Addr().String()+"/")
+	transport.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown with an open MCP stream: %v", err)
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		t.Errorf("Serve returned %v, want http.ErrServerClosed", err)
 	}
 }

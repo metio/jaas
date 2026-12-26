@@ -272,3 +272,62 @@ func TestRun_FluxIntegration_BootsAgainstEnvtestAndShutsDownCleanly(t *testing.T
 		t.Errorf("expected 'Operator manager ready' in logs; got %q", stdout.String())
 	}
 }
+
+// TestRun_FluxIntegration_OpenMCPStreamDoesNotBlockShutdown pins that a
+// connected MCP client does not turn a clean SIGTERM into a failed one: run
+// returns 0 well inside the 30s HTTP shutdown window.
+func TestRun_FluxIntegration_OpenMCPStreamDoesNotBlockShutdown(t *testing.T) {
+	kubeconfig := envtestMainSetup(t)
+
+	mgmtPort := freePort(t)
+	mcpAddr := "127.0.0.1:" + freePort(t)
+
+	args := []string{
+		"--listen-address=127.0.0.1",
+		"--port=" + freePort(t),
+		"--management-listen-address=127.0.0.1",
+		"--management-port=" + mgmtPort,
+		"--shutdown-delay=0",
+		"--enable-flux-integration",
+		"--kubeconfig=" + kubeconfig,
+		"--storage-path=" + t.TempDir(),
+		"--storage-base-url=http://example.test/artifacts",
+		"--storage-listen-address=127.0.0.1",
+		"--storage-port=" + freePort(t),
+		"--leader-election-namespace=default",
+		"--metrics-bind-address=0",
+		"--enable-mcp",
+		"--mcp-bind-address=" + mcpAddr,
+	}
+
+	sigs := make(chan os.Signal, 1)
+	done := make(chan int, 1)
+	var stdout, stderr syncBuffer
+
+	withRestoredSlogDefault(t)
+	go func() {
+		done <- run(args, nil, &stdout, &stderr, sigs)
+	}()
+
+	waitForReady(t, "127.0.0.1:"+mgmtPort, 30*time.Second)
+	awaitStatus(t, "127.0.0.1:"+mgmtPort, "/operator", http.StatusOK, 60*time.Second)
+
+	transport := &http.Transport{}
+	openMCPStream(t, &http.Client{Transport: transport}, "http://"+mcpAddr+"/")
+	transport.CloseIdleConnections()
+
+	sigs <- syscall.SIGTERM
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Errorf("exit code = %d, want 0; stdout=%s; stderr=%s",
+				code, stdout.String(), stderr.String())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("run did not return within 20s of SIGTERM with an MCP stream open")
+	}
+
+	if strings.Contains(stdout.String(), "Cannot shut down MCP server") {
+		t.Errorf("MCP server shutdown failed; stdout=%s", stdout.String())
+	}
+}
