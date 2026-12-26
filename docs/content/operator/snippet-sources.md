@@ -78,9 +78,11 @@ spec:
 
 `spec.sourceRef.path` narrows extraction to a subdirectory of the artifact's
 tarball, and `spec.entryFile` is then relative to that subdirectory: the snippet
-above evaluates `dashboards/api-latency.jsonnet` of the repository. An empty path
-means the whole tree. The tenant ServiceAccount needs `get` on the referenced
-source kind — see [Tenancy and RBAC](/security/tenancy-and-rbac/).
+above evaluates `dashboards/api-latency.jsonnet` of the repository. The path is
+read relative to the artifact root, so `./dashboards` and `dashboards/` are
+equivalent, and an empty path means the whole tree. The tenant
+ServiceAccount needs `get` on the referenced source kind — see
+[Tenancy and RBAC](/security/tenancy-and-rbac/).
 
 ### The entry file and multi-snippet trees
 

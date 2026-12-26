@@ -161,6 +161,11 @@ func FuzzNormaliseEntry(f *testing.F) {
 		{"bar.jsonnet", "foo/"},
 		{"foo/", "foo/"},
 		{"foo/x/../y.jsonnet", "foo/"},
+		{"foo/bar.jsonnet", "./foo"},
+		{"foo/bar.jsonnet", "/foo"},
+		{"foo/bar.jsonnet", "//foo"},
+		{"foo/bar.jsonnet", "."},
+		{"foo/bar.jsonnet", "./"},
 
 		// Empty / extreme.
 		{"", ""},

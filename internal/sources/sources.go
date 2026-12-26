@@ -834,6 +834,7 @@ func extractTarballWithLimits(r io.Reader, pathPrefix string, maxBytes, perEntry
 	capped := newCappedReader(gz, decompressedBytes, fmt.Errorf("%w: %d bytes", ErrDecompressedTooLarge, decompressedBytes))
 	tr := tar.NewReader(capped)
 
+	prefix := canonicalPathPrefix(pathPrefix)
 	files := map[string]string{}
 	var total int64
 	for {
@@ -847,7 +848,7 @@ func extractTarballWithLimits(r io.Reader, pathPrefix string, maxBytes, perEntry
 		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
-		name, ok := normaliseEntry(hdr.Name, pathPrefix)
+		name, ok := normaliseEntry(hdr.Name, prefix)
 		if !ok {
 			continue
 		}
@@ -897,6 +898,19 @@ func extractTarballWithLimits(r io.Reader, pathPrefix string, maxBytes, perEntry
 	return files, nil
 }
 
+// canonicalPathPrefix reads a sourceRef.path as a path relative to the
+// artifact root, in the form normaliseEntry gives tar entry names: leading
+// slashes, "./" segments, repeated and trailing slashes are dropped. Every
+// spelling of the root ("", ".", "./", "/") yields "", which selects the
+// whole artifact.
+func canonicalPathPrefix(p string) string {
+	c := path.Clean(strings.TrimLeft(p, "/"))
+	if c == "." {
+		return ""
+	}
+	return c
+}
+
 // normaliseEntry filters and rewrites a tar entry's path. Rejects
 // absolute paths, paths containing "..", NUL or backslash characters,
 // and any byte outside the allowlist `[A-Za-z0-9._/-]` — the latter
@@ -907,7 +921,8 @@ func extractTarballWithLimits(r io.Reader, pathPrefix string, maxBytes, perEntry
 // importable as Jsonnet libraries.
 //
 // When pathPrefix is set, only entries under that prefix survive; the
-// prefix is stripped from the returned name.
+// prefix is stripped from the returned name. It is expected in the form
+// canonicalPathPrefix returns.
 func normaliseEntry(rawName, pathPrefix string) (string, bool) {
 	if rawName == "" || strings.HasPrefix(rawName, "/") {
 		return "", false
