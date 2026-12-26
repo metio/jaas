@@ -205,8 +205,8 @@ func TestDiffRevisionsHandler(t *testing.T) {
 
 	t.Run("added, removed, and unchanged files with explicit revisions", func(t *testing.T) {
 		store := newStore(t)
-		putRevision(t, store, ns, name, r1, map[string]string{"gone.json": "x", "same.json": "keep"})
-		putRevision(t, store, ns, name, r2, map[string]string{"new.json": "y", "same.json": "keep"})
+		putRevision(t, store, ns, name, r1, map[string]string{"gone.json": "x\n", "same.json": "keep\n"})
+		putRevision(t, store, ns, name, r2, map[string]string{"new.json": "y\n", "same.json": "keep\n"})
 		cfg := Config{KubeClient: fakeClient(t, snippetWithHistory(ns, name, r2, r1)), Store: store}
 
 		_, out, err := cfg.diffRevisionsHandler(context.Background(), nil, diffRevisionsInput{Namespace: ns, Name: name, From: r1, To: r2})
@@ -217,11 +217,19 @@ func TestDiffRevisionsHandler(t *testing.T) {
 			t.Fatalf("want 1 unchanged (same.json), got %d", out.Unchanged)
 		}
 		byPath := map[string]string{}
+		diffs := map[string]string{}
 		for _, f := range out.Files {
 			byPath[f.Path] = f.Status
+			diffs[f.Path] = f.Diff
 		}
 		if byPath["new.json"] != "added" || byPath["gone.json"] != "removed" {
 			t.Fatalf("want new.json added + gone.json removed, got %+v", byPath)
+		}
+		if !strings.Contains(diffs["new.json"], "@@ -0,0 +1 @@") {
+			t.Errorf("an added file must diff against zero lines, got:\n%s", diffs["new.json"])
+		}
+		if !strings.Contains(diffs["gone.json"], "@@ -1 +0,0 @@") {
+			t.Errorf("a removed file must diff to zero lines, got:\n%s", diffs["gone.json"])
 		}
 		if _, listed := byPath["same.json"]; listed {
 			t.Fatalf("unchanged same.json must not appear in files: %+v", out.Files)
@@ -395,5 +403,49 @@ func TestDiffRevisionsHandler_BusyWhenSaturated(t *testing.T) {
 	}
 	if !strings.Contains(textContent(t, res), "busy") {
 		t.Fatalf("busy result should say so, got: %s", textContent(t, res))
+	}
+}
+
+// TestUnifiedDiff_NoPhantomLines pins that a diff shows only lines the two
+// revisions hold: an absent side has zero lines, and the newline ending a file
+// does not open another, blank line.
+func TestUnifiedDiff_NoPhantomLines(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b string
+		want string // everything after the ---/+++ header lines
+	}{
+		{name: "added file", b: "{\"a\": 1}\n", want: "@@ -0,0 +1 @@\n+{\"a\": 1}\n"},
+		{name: "removed file", a: "{\"a\": 1}\n", want: "@@ -1 +0,0 @@\n-{\"a\": 1}\n"},
+		{
+			name: "modified file",
+			a:    "{\n  \"a\": 1\n}\n",
+			b:    "{\n  \"a\": 2\n}\n",
+			want: "@@ -1,3 +1,3 @@\n {\n-  \"a\": 1\n+  \"a\": 2\n }\n",
+		},
+		{
+			name: "only the final newline changed",
+			a:    "x",
+			b:    "x\n",
+			want: "@@ -1 +1 @@\n-x\n\\ No newline at end of file\n+x\n",
+		},
+		{name: "two empty sides"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := unifiedDiff("main.json", "sha256:aaaa", "sha256:bbbb", tt.a, tt.b)
+			want := tt.want
+			if want != "" {
+				want = "--- main.json (aaaa)\n+++ main.json (bbbb)\n" + want
+			}
+			if got != want {
+				t.Errorf("unifiedDiff:\ngot:\n%s\nwant:\n%s", got, want)
+			}
+			for line := range strings.Lines(got) {
+				if line == "+\n" || line == "-\n" || line == " \n" {
+					t.Errorf("diff holds a phantom blank line %q:\n%s", line, got)
+				}
+			}
+		})
 	}
 }
