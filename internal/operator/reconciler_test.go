@@ -145,6 +145,116 @@ func TestReconcile_AddsFinalizerOnFirstReconcile(t *testing.T) {
 	}
 }
 
+func TestReconcile_FirstObservationMarksPending(t *testing.T) {
+	snip := sampleSnippet()
+	c := clientWithStatus(t, snip)
+	r := newReconciler(t, c)
+	rec := events.NewFakeRecorder(8)
+	r.EventRecorder = rec
+	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+
+	if res := runReconcile(t, r, key); res.RequeueAfter == 0 {
+		t.Error("RequeueAfter = 0, want a requeue that renders the snippet")
+	}
+
+	got := refetch(t, c, key)
+	if !slices.Contains(got.Finalizers, FinalizerName) {
+		t.Errorf("Finalizers = %v, want %s", got.Finalizers, FinalizerName)
+	}
+	assertReady(t, got, metav1.ConditionUnknown, ReasonPending)
+	if msg := apimeta.FindStatusCondition(got.Status.Conditions, jaasv1.ConditionReady).Message; strings.Contains(msg, "(runbook:") {
+		t.Errorf("message %q links a runbook, want none for a healthy state", msg)
+	}
+	if got.Status.ObservedGeneration != 0 {
+		t.Errorf("status.observedGeneration = %d, want 0 until a reconcile has judged the spec", got.Status.ObservedGeneration)
+	}
+	select {
+	case ev := <-rec.Events:
+		t.Errorf("unexpected event %q", ev)
+	default:
+	}
+	for _, status := range []metav1.ConditionStatus{metav1.ConditionUnknown, metav1.ConditionFalse} {
+		if n := testutil.ToFloat64(snippetReconcileTotal.WithLabelValues(snip.Namespace, snip.Name, string(status), ReasonPending)); n != 0 {
+			t.Errorf("reconcile_total{status=%q,reason=Pending} = %v, want 0", status, n)
+		}
+	}
+}
+
+func TestReconcile_FinalizerReAddKeepsExistingReady(t *testing.T) {
+	snip := sampleSnippet()
+	want := metav1.Condition{
+		Type:               jaasv1.ConditionReady,
+		Status:             metav1.ConditionTrue,
+		Reason:             ReasonSynced,
+		Message:            "rendered",
+		LastTransitionTime: metav1.NewTime(time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)),
+	}
+	snip.Status.Conditions = []metav1.Condition{want}
+	c := clientWithStatus(t, snip)
+	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+
+	runReconcile(t, newReconciler(t, c), key)
+
+	got := refetch(t, c, key)
+	if !slices.Contains(got.Finalizers, FinalizerName) {
+		t.Errorf("Finalizers = %v, want %s", got.Finalizers, FinalizerName)
+	}
+	assertReady(t, got, want.Status, want.Reason)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, jaasv1.ConditionReady)
+	if cond.Message != want.Message || !cond.LastTransitionTime.Equal(&want.LastTransitionTime) {
+		t.Errorf("Ready = %+v, want it unchanged from %+v", *cond, want)
+	}
+}
+
+func TestReconcile_PendingPatchFailureStillRequeues(t *testing.T) {
+	snip := sampleSnippet()
+	patched := false
+	c := fake.NewClientBuilder().
+		WithScheme(testScheme(t)).
+		WithObjects(snip).
+		WithStatusSubresource(&jaasv1.JsonnetSnippet{}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(_ context.Context, _ client.Client, _ string, _ client.Object, _ client.Patch, _ ...client.SubResourcePatchOption) error {
+				patched = true
+				return errors.New("status write failed")
+			},
+		}).Build()
+	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+
+	if res := runReconcile(t, newReconciler(t, c), key); res.RequeueAfter == 0 {
+		t.Error("RequeueAfter = 0, want a requeue despite the failed status patch")
+	}
+	if !patched {
+		t.Error("no status patch attempted on first observation")
+	}
+	if got := refetch(t, c, key); !slices.Contains(got.Finalizers, FinalizerName) {
+		t.Errorf("Finalizers = %v, want %s", got.Finalizers, FinalizerName)
+	}
+}
+
+func TestReconcile_PendingGivesWayToSynced(t *testing.T) {
+	snip := sampleSnippet()
+	c := clientWithStatus(t, snip)
+	r := newReconciler(t, c)
+	rec := events.NewFakeRecorder(8)
+	r.EventRecorder = rec
+	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+
+	runReconcile(t, r, key)
+	assertReady(t, refetch(t, c, key), metav1.ConditionUnknown, ReasonPending)
+	runReconcile(t, r, key)
+	assertReady(t, refetch(t, c, key), metav1.ConditionTrue, ReasonSynced)
+
+	close(rec.Events)
+	var got []string
+	for ev := range rec.Events {
+		got = append(got, ev)
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], corev1.EventTypeNormal+" "+ReasonSynced) {
+		t.Errorf("events = %q, want one Normal Synced event", got)
+	}
+}
+
 func TestReconcile_DeletionTimestampWithFinalizerRemovesIt(t *testing.T) {
 	snip := sampleSnippet()
 	snip.DeletionTimestamp = new(metav1.NewTime(time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)))

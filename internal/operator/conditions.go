@@ -11,9 +11,8 @@ import fluxmeta "github.com/fluxcd/pkg/apis/meta"
 // callers and runbooks key off these values; renaming them is a breaking
 // change.
 const (
-	// ReasonPending marks a snippet that has been observed but not yet
-	// reconciled — primarily transient, between watch event and first
-	// completed reconcile pass.
+	// ReasonPending is set on Ready=Unknown when the operator first observes
+	// a snippet, before its first reconcile writes a verdict.
 	ReasonPending = "Pending"
 
 	// ReasonSynced is set on Ready=True when the most recent reconcile

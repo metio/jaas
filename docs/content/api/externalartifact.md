@@ -39,7 +39,7 @@ After a successful publish, JaaS writes the following fields under `status.artif
 
 | Field | Type | Description |
 |---|---|---|
-| `url` | string | HTTP URL of the published tarball. Revision-addressed: `<storage-base-url>/<namespace>/<name>/<sha256-hex>.tar.gz`. Byte-stable for the lifetime of the revision in the keep-set — re-publishing a different revision does not mutate the bytes at this URL. |
+| `url` | string | HTTP URL of the published tarball. Revision-addressed: `<storage-base-url>/<namespace>/<name>/sha256-<hex>.tar.gz`; the file name is the `revision` with `:` replaced by `-`. Byte-stable for the lifetime of the revision in the keep-set — re-publishing a different revision does not mutate the bytes at this URL. |
 | `path` | string | Storage-backend-relative path of the tarball. |
 | `revision` | string | `sha256:<hex>` content hash of the artifact. In `rendered` output mode this is the sha256 of the evaluated JSON; in `source` mode it is a deterministic hash over all source files (sorted by filename). |
 | `digest` | string | `sha256:<hex>` of the tarball bytes (the `.tar.gz` itself, not the content). Used by Flux consumers to verify integrity after download. |
@@ -77,8 +77,9 @@ completed its first successful reconcile will have no `Ready` condition (or
 
 **URL is revision-addressed and byte-stable.** The URL published in
 `status.artifact.url` has the form
-`<storage-base-url>/<namespace>/<name>/<sha256-hex>.tar.gz`. The bytes at that
-URL are immutable for as long as the revision is in the snippet's keep-set
+`<storage-base-url>/<namespace>/<name>/sha256-<hex>.tar.gz`, where the
+file name is the revision with `:` replaced by `-`. The bytes at that URL are
+immutable for as long as the revision is in the snippet's keep-set
 (`spec.history`). Consumers can safely re-fetch a pinned URL (e.g. during
 rollback) and verify it against the recorded `digest`. Once a revision leaves
 the keep-set it is garbage-collected after the operator's GC grace period; a

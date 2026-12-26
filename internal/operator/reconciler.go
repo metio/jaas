@@ -312,6 +312,12 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if err := r.Client.Update(ctx, &snip); err != nil {
 			return ctrl.Result{}, err
 		}
+		if apimeta.FindStatusCondition(snip.Status.Conditions, jaasv1.ConditionReady) == nil {
+			// The mark is advisory: the requeue below writes a verdict either way.
+			if err := r.markPending(ctx, &snip); err != nil {
+				logger.WarnContext(ctx, "Could not mark the snippet as pending", slog.Any("error", err))
+			}
+		}
 		// Adding a finalizer doesn't change metadata.generation, so the
 		// resulting Update event is dropped by the GenerationChangedPredicate
 		// on the For() watch — the next reconcile has to be requested
@@ -321,6 +327,25 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	return r.reconcileSpec(ctx, logger, &snip)
+}
+
+// markPending writes Ready=Unknown/Pending on a snippet no reconcile has judged
+// yet. The Unknown status is what makes kstatus readers see the snippet as in
+// progress; without a Ready condition they read it as current. The mark leaves
+// status.observedGeneration and status.lastHandledReconcileAt alone, emits no
+// event and counts no reconcile outcome, since all of these report verdicts.
+func (r *SnippetReconciler) markPending(ctx context.Context, snip *jaasv1.JsonnetSnippet) error {
+	helper, err := fluxpatch.NewHelper(snip, r.Client)
+	if err != nil {
+		return err
+	}
+	fluxconditions.Set(snip, &metav1.Condition{
+		Type:    jaasv1.ConditionReady,
+		Status:  metav1.ConditionUnknown,
+		Reason:  ReasonPending,
+		Message: "the operator observed the snippet; its first reconcile has not completed",
+	})
+	return helper.Patch(ctx, snip, fluxpatch.WithOwnedConditions{Conditions: []string{jaasv1.ConditionReady}})
 }
 
 // reconcileDelete withdraws the published artifact and drops the finalizer.
