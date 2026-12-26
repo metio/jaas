@@ -438,46 +438,39 @@ func buildPruneKeepSet(keepRevisions []string) (map[string]struct{}, error) {
 }
 
 // selectPruneVictims returns the removeKeys of every candidate that is NOT
-// in keepSet and — when grace > 0 — has been superseded for at least grace.
-// Supersession time is the earliest strictly-newer candidate mtime, or the
-// candidate's own mtime when none is newer (a successor shares its mtime at
-// coarse filesystem/S3 granularity, or it's the newest-but-not-kept) so an
-// orphan is never pinned forever rather than reclaimed once grace elapses.
-// Shared by the filesystem and S3 backends so their prune semantics can't
-// drift.
+// in keepSet and — when grace > 0 — has been out of the keep-set for at least
+// grace. With N kept candidates, a revision leaves the keep-set when the N-th
+// revision newer than it arrives, so a non-kept candidate at rank i (newest
+// first) is anchored on the mtime of the candidate at rank i-N, clamped to
+// the newest candidate. The newest candidate itself, when not kept, anchors on
+// its own mtime, so an orphan is reclaimed once grace elapses instead of being
+// pinned forever. Shared by the filesystem and S3 backends so their prune
+// semantics can't drift.
 func selectPruneVictims(cands []pruneCandidate, keepSet map[string]struct{}, now time.Time, grace time.Duration) []string {
+	ranked := slices.Clone(cands)
+	slices.SortStableFunc(ranked, func(a, b pruneCandidate) int {
+		if c := b.mtime.Compare(a.mtime); c != 0 {
+			return c
+		}
+		return strings.Compare(a.keepKey, b.keepKey)
+	})
+	kept := 0
+	for _, c := range ranked {
+		if _, keep := keepSet[c.keepKey]; keep {
+			kept++
+		}
+	}
 	var victims []string
-	for _, c := range cands {
+	for i, c := range ranked {
 		if _, keep := keepSet[c.keepKey]; keep {
 			continue
 		}
-		if grace > 0 {
-			superseded := earliestNewerMtime(cands, c.mtime)
-			if superseded.IsZero() {
-				superseded = c.mtime
-			}
-			if now.Sub(superseded) < grace {
-				continue
-			}
+		if grace > 0 && now.Sub(ranked[max(i-kept, 0)].mtime) < grace {
+			continue
 		}
 		victims = append(victims, c.removeKey)
 	}
 	return victims
-}
-
-// earliestNewerMtime returns the smallest candidate mtime strictly greater
-// than ref, or the zero time when none is newer.
-func earliestNewerMtime(cands []pruneCandidate, ref time.Time) time.Time {
-	var out time.Time
-	for _, c := range cands {
-		if !c.mtime.After(ref) {
-			continue
-		}
-		if out.IsZero() || c.mtime.Before(out) {
-			out = c.mtime
-		}
-	}
-	return out
 }
 
 // clock returns the wall-clock used by Prune's grace comparison and

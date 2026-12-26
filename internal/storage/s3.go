@@ -247,10 +247,25 @@ func (b *S3Backend) Put(ctx context.Context, namespace, name, revision string, e
 	// locally — no re-download), matching the local backend's skip-existing
 	// path. Only a confirmed StatObject success skips; any error (absent or
 	// transient) falls through to the idempotent upload.
-	if _, err := b.client.StatObject(ctx, b.bucket, key, minio.StatObjectOptions{}); err == nil {
+	if info, err := b.client.StatObject(ctx, b.bucket, key, minio.StatObjectOptions{}); err == nil {
 		digest, size, derr := hashTarGz(entries)
 		if derr != nil {
 			return Result{}, fmt.Errorf("storage/s3: rehash existing %q: %w", key, derr)
+		}
+		// Reviving a revision older than another stored one is a revert.
+		// Leaving its LastModified untouched would leave the displaced newer
+		// revisions with nothing newer to anchor their grace window on, so
+		// Prune would delete them at once. Re-stamp the object with a
+		// server-side copy onto itself, as the filesystem backend bumps its
+		// mtime. A steady republish (no newer sibling) skips the copy so the
+		// grace boundary doesn't churn.
+		if b.hasNewerSibling(ctx, namespace, name, key, info.LastModified) {
+			if _, cerr := b.client.CopyObject(ctx,
+				minio.CopyDestOptions{Bucket: b.bucket, Object: key, ReplaceMetadata: true, ContentType: "application/x-gzip"},
+				minio.CopySrcOptions{Bucket: b.bucket, Object: key},
+			); cerr != nil {
+				return Result{}, fmt.Errorf("storage/s3: re-stamp reverted %q: %w", key, cerr)
+			}
 		}
 		return Result{
 			Path:         path.Join(namespace, name, RevisionFilename(revision)),
@@ -639,4 +654,23 @@ func s3WriteError(w http.ResponseWriter, err error) {
 			slog.Any("error", err))
 		http.Error(w, "storage error", http.StatusInternalServerError)
 	}
+}
+
+// hasNewerSibling reports whether any other revision object of the snippet
+// has a LastModified after ref. Listing errors read as false: a missed newer
+// sibling only forgoes the revert re-stamp, never a needless copy.
+func (b *S3Backend) hasNewerSibling(ctx context.Context, namespace, name, self string, ref time.Time) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for obj := range b.client.ListObjects(ctx, b.bucket, minio.ListObjectsOptions{
+		Prefix: b.objectDir(namespace, name) + "/",
+	}) {
+		if obj.Err != nil {
+			return false
+		}
+		if obj.Key != self && strings.HasSuffix(obj.Key, ".tar.gz") && obj.LastModified.After(ref) {
+			return true
+		}
+	}
+	return false
 }

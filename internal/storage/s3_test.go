@@ -100,9 +100,14 @@ func TestWatchUploadStall_DoesNotTripWhileProgressing(t *testing.T) {
 // concurrency-safe so the listing+removal in Prune can run against it
 // without races.
 type fakeS3 struct {
-	mu         sync.Mutex
-	bucket     string
-	objects    map[string][]byte
+	mu      sync.Mutex
+	bucket  string
+	objects map[string][]byte
+	// mtimes holds each object's LastModified, stamped from clock on every
+	// materialization (PUT, multipart complete, server-side copy).
+	mtimes map[string]time.Time
+	// clock stamps LastModified; tests step it to age objects.
+	clock      func() time.Time
 	writes     int                       // count of object materializations (direct PUT + multipart complete)
 	multiparts map[string]map[int][]byte // uploadID → partNumber → bytes
 	nextMPID   int
@@ -118,6 +123,8 @@ func newFakeS3(bucket string) *fakeS3 {
 	return &fakeS3{
 		bucket:     bucket,
 		objects:    map[string][]byte{},
+		mtimes:     map[string]time.Time{},
+		clock:      time.Now,
 		multiparts: map[string]map[int][]byte{},
 	}
 }
@@ -161,6 +168,10 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Multipart UploadPart: PUT key?partNumber=N&uploadId=X.
 		// Store the part bytes keyed by uploadID + partNumber so
 		// CompleteMultipartUpload can stitch them in order.
+		if src := r.Header.Get("X-Amz-Copy-Source"); src != "" {
+			f.serveCopy(w, src, key)
+			return
+		}
 		if partStr := r.URL.Query().Get("partNumber"); partStr != "" {
 			uploadID := r.URL.Query().Get("uploadId")
 			partNum := atoiQuery(partStr)
@@ -177,6 +188,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.objects[key] = body
+		f.mtimes[key] = f.clock().UTC()
 		f.writes++
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
@@ -208,13 +220,14 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodHead:
 		f.mu.Lock()
 		body, ok := f.objects[key]
+		mtime := f.mtimes[key]
 		f.mu.Unlock()
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Length", itoa(len(body)))
-		w.Header().Set("Last-Modified", "Mon, 1 Jan 2024 00:00:00 GMT")
+		w.Header().Set("Last-Modified", mtime.Format(http.TimeFormat))
 		w.Header().Set("ETag", `"00000000000000000000000000000000"`)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodDelete:
@@ -258,6 +271,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				assembled = append(assembled, parts[n]...)
 			}
 			f.objects[key] = assembled
+			f.mtimes[key] = f.clock().UTC()
 			f.writes++
 			delete(f.multiparts, uploadID)
 			f.mu.Unlock()
@@ -302,7 +316,9 @@ func (f *fakeS3) serveList(w http.ResponseWriter, r *http.Request) {
 	for _, k := range keys {
 		buf.WriteString(`<Contents><Key>`)
 		buf.WriteString(xmlEscape(k))
-		buf.WriteString(`</Key><Size>`)
+		buf.WriteString(`</Key><LastModified>`)
+		buf.WriteString(f.mtimes[k].UTC().Format("2006-01-02T15:04:05.000Z"))
+		buf.WriteString(`</LastModified><Size>`)
 		buf.WriteString(itoa(len(f.objects[k])))
 		buf.WriteString(`</Size></Contents>`)
 	}
@@ -1053,5 +1069,103 @@ func TestS3_Put_SameRevisionSkipsReupload(t *testing.T) {
 	}
 	if second.DigestSHA256 != first.DigestSHA256 || second.SizeBytes != first.SizeBytes {
 		t.Errorf("skip-existing Result = (%s, %d), want (%s, %d)", second.DigestSHA256, second.SizeBytes, first.DigestSHA256, first.SizeBytes)
+	}
+}
+
+// serveCopy answers a server-side CopyObject (PUT with X-Amz-Copy-Source),
+// which re-materializes the destination and so re-stamps its LastModified.
+func (f *fakeS3) serveCopy(w http.ResponseWriter, src, dst string) {
+	src, _ = url.PathUnescape(src)
+	src = strings.TrimPrefix(strings.TrimPrefix(src, "/"), f.bucket+"/")
+	if i := strings.Index(src, "?"); i >= 0 {
+		src = src[:i]
+	}
+	f.mu.Lock()
+	body, ok := f.objects[src]
+	if ok {
+		f.objects[dst] = append([]byte(nil), body...)
+		f.mtimes[dst] = f.clock().UTC()
+		f.writes++
+	}
+	mtime := f.mtimes[dst]
+	f.mu.Unlock()
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>`))
+		return
+	}
+	w.Header().Set("Content-Type", "application/xml")
+	w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><LastModified>` +
+		mtime.Format("2006-01-02T15:04:05.000Z") + `</LastModified><ETag>"copy"</ETag></CopyObjectResult>`))
+}
+
+// Reverting to a still-stored older revision must not prune the revision it
+// displaces within the grace window, matching the filesystem backend: the
+// skip-existing Put re-stamps the revived object so the displaced newer one
+// gets a fresh supersession anchor.
+func TestS3_Put_RevertToOlderRevisionDoesNotPruneDisplacedWithinGrace(t *testing.T) {
+	b, fake, _ := newTestS3Backend(t, "")
+	ctx := context.Background()
+	base := time.Now().Truncate(time.Second)
+	at := base.Add(-time.Hour)
+	fake.mu.Lock()
+	fake.clock = func() time.Time { return at }
+	fake.mu.Unlock()
+	setClock := func(t time.Time) { fake.mu.Lock(); at = t; fake.mu.Unlock() }
+	b.now = func() time.Time { return base }
+
+	if _, err := b.Put(ctx, "ns", "n", "a", []FileEntry{{Path: "f", Content: []byte("A")}}); err != nil {
+		t.Fatal(err)
+	}
+	setClock(base.Add(-10 * time.Minute))
+	if _, err := b.Put(ctx, "ns", "n", "b", []FileEntry{{Path: "f", Content: []byte("B")}}); err != nil {
+		t.Fatal(err)
+	}
+	setClock(base)
+	if _, err := b.Put(ctx, "ns", "n", "a", []FileEntry{{Path: "f", Content: []byte("A")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Prune(ctx, "ns", "n", []string{"a"}, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	_, ok := fake.objects[b.objectKey("ns", "n", "b")]
+	fake.mu.Unlock()
+	if !ok {
+		t.Fatal("displaced revision b was pruned inside its grace window on a revert")
+	}
+}
+
+// With history >= 2 the oldest retained revision leaves the keep-set when a
+// new one is published; its grace window starts then, not when its successor
+// was written.
+func TestS3_Prune_GraceAnchorsOnKeepSetEviction(t *testing.T) {
+	b, fake, _ := newTestS3Backend(t, "")
+	ctx := context.Background()
+	base := time.Now().Truncate(time.Second)
+	at := base
+	fake.mu.Lock()
+	fake.clock = func() time.Time { return at }
+	fake.mu.Unlock()
+	b.now = func() time.Time { return base }
+	for _, p := range []struct {
+		rev string
+		age time.Duration
+	}{{"a1", 60 * time.Minute}, {"a2", 40 * time.Minute}, {"a3", time.Minute}} {
+		fake.mu.Lock()
+		at = base.Add(-p.age)
+		fake.mu.Unlock()
+		if _, err := b.Put(ctx, "ns", "n", p.rev, []FileEntry{{Path: "f", Content: []byte(p.rev)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.Prune(ctx, "ns", "n", []string{"a3", "a2"}, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	_, ok := fake.objects[b.objectKey("ns", "n", "a1")]
+	fake.mu.Unlock()
+	if !ok {
+		t.Fatal("a1 left the keep-set 1m ago (grace 5m) but was pruned")
 	}
 }

@@ -70,9 +70,9 @@ func TestS3Prune_EmptyComponentsAndNoOps(t *testing.T) {
 // TestS3Prune_GracePastWindowRemovesWithInjectedClock drives Prune's
 // grace-window arithmetic through an injected clock and a non-zero grace,
 // exercising both (*S3Backend).clock's injected branch and the live
-// RemoveObject path. The fake's ListObjects carries no LastModified, so the
-// candidate mtime is the zero instant — well past any finite grace, making
-// the non-kept revision a victim while the keep-set member survives.
+// RemoveObject path. The clock sits two hours past the writes, beyond the
+// one-hour grace, so the non-kept revision is a victim while the keep-set
+// member survives.
 func TestS3Prune_GracePastWindowRemovesWithInjectedClock(t *testing.T) {
 	b, fake, _ := newTestS3Backend(t, "tenants/jaas")
 	ctx := context.Background()
@@ -81,7 +81,7 @@ func TestS3Prune_GracePastWindowRemovesWithInjectedClock(t *testing.T) {
 			t.Fatalf("Put %s: %v", rev, err)
 		}
 	}
-	b.now = func() time.Time { return time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC) }
+	b.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
 	if err := b.Prune(ctx, "ns", "snip", []string{"r2"}, time.Hour); err != nil {
 		t.Fatalf("Prune past grace: %v", err)
 	}
