@@ -97,8 +97,12 @@ type SourceRef struct {
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
 
-	// Path narrows extraction to a subdirectory of the artifact's tarball.
-	// Empty means the artifact root.
+	// Path narrows extraction to a subdirectory of the artifact's tarball,
+	// read relative to the artifact root: a leading "./" or "/", repeated
+	// slashes and a trailing "/" are ignored, so "dashboards",
+	// "./dashboards", "/dashboards" and "dashboards/" select the same files.
+	// Empty, ".", "./" and "/" mean the artifact root. Entry files and
+	// imports are resolved relative to this directory.
 	// +optional
 	Path string `json:"path,omitempty"`
 }

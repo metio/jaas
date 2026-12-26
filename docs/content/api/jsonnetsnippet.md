@@ -60,7 +60,7 @@ CRs that set neither or both.
 | `sourceRef.kind` | string | — | Kind of the referenced source. One of: `GitRepository`, `OCIRepository`, `Bucket`, `ExternalArtifact`. Required when `sourceRef` is set. |
 | `sourceRef.name` | string | — | Name of the referenced source CR. Required when `sourceRef` is set. Minimum length 1. |
 | `sourceRef.namespace` | string | snippet's namespace | Namespace of the referenced source CR. Cross-namespace references are rejected by default; they are allowed only when the operator runs with `--no-cross-namespace-refs=false`. |
-| `sourceRef.path` | string | — (artifact root) | Subdirectory within the fetched tarball to treat as the source root. Empty means the archive root. |
+| `sourceRef.path` | string | — (artifact root) | Subdirectory within the fetched tarball to treat as the source root. A leading `./` or `/`, repeated slashes, and a trailing `/` are ignored, so `dashboards`, `./dashboards`, `/dashboards`, and `dashboards/` are equivalent. Empty, `.`, `./`, or `/` means the archive root. |
 | `libraries` | []LibraryRef | — | `JsonnetLibrary` CRs importable from this snippet. Libraries not listed here are invisible to the snippet even when present in the cluster. See [Jsonnet libraries](/rendering/jsonnet-libraries/). |
 | `libraries[*].apiVersion` | string | `jaas.metio.wtf/v1` | APIVersion of the library CR. |
 | `libraries[*].kind` | string | — | Kind of the library CR. Currently only `JsonnetLibrary` is accepted. Required. |
