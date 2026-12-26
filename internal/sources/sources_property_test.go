@@ -95,3 +95,24 @@ func TestNormaliseEntry_AcceptedOutputIsSafe(t *testing.T) {
 		}
 	})
 }
+
+// canonicalPathPrefix yields a relative path without a trailing slash, never
+// spells the root as ".", and is a fixed point, whatever slashes and dot
+// segments decorate the path.
+func TestCanonicalPathPrefix_Canonical(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		decoration := rapid.StringMatching(`[./]{0,5}`)
+		raw := decoration.Draw(t, "lead") + genPathPrefix().Draw(t, "prefix") + decoration.Draw(t, "trail")
+
+		out := canonicalPathPrefix(raw)
+		if strings.HasPrefix(out, "/") || strings.HasSuffix(out, "/") {
+			t.Fatalf("canonicalPathPrefix(%q) = %q has a leading or trailing slash", raw, out)
+		}
+		if out == "." {
+			t.Fatalf("canonicalPathPrefix(%q) spells the root as %q", raw, out)
+		}
+		if again := canonicalPathPrefix(out); again != out {
+			t.Fatalf("canonicalPathPrefix not idempotent: first=%q second=%q (raw=%q)", out, again, raw)
+		}
+	})
+}

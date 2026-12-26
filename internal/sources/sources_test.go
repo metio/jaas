@@ -148,6 +148,35 @@ func TestExtractTarball_PathPrefixFiltersAndStrips(t *testing.T) {
 	}
 }
 
+func TestCanonicalPathPrefix(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"", ""},
+		{".", ""},
+		{"./", ""},
+		{"/", ""},
+		{"//", ""},
+		{"dashboards", "dashboards"},
+		{"dashboards/", "dashboards"},
+		{"./dashboards", "dashboards"},
+		{"/dashboards", "dashboards"},
+		{"//dashboards", "dashboards"},
+		{"dashboards/.", "dashboards"},
+		{"./dashboards/", "dashboards"},
+		{"a//b/", "a/b"},
+		{"..", ".."},
+		{"../x", "../x"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q", tt.in), func(t *testing.T) {
+			if got := canonicalPathPrefix(tt.in); got != tt.want {
+				t.Errorf("canonicalPathPrefix(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractTarball_PathPrefixForms(t *testing.T) {
 	body := buildTarGz(t, map[string]string{
 		"dashboards/main.jsonnet":    `{ main: true }`,
