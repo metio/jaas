@@ -7,6 +7,7 @@ package storage
 
 import (
 	"archive/tar"
+	"bytes"
 	"cmp"
 	"compress/gzip"
 	"context"
@@ -238,15 +239,12 @@ func (b *S3Backend) Put(ctx context.Context, namespace, name, revision string, e
 	key := b.objectKey(namespace, name, revision)
 
 	// A revision is content-addressed: the same revision means byte-identical
-	// tarball bytes. Re-uploading an existing revision would only re-stamp its
-	// LastModified — which keeps advancing the "newest revision" boundary Prune
-	// anchors its grace window on, so a just-superseded revision's grace never
-	// elapses and it leaks in the bucket forever (plus a wasteful full
-	// re-upload every reconcile). Skip the upload when the object already
-	// exists and re-derive the Result from the deterministic bytes (recomputed
-	// locally — no re-download), matching the local backend's skip-existing
-	// path. Only a confirmed StatObject success skips; any error (absent or
-	// transient) falls through to the idempotent upload.
+	// tarball bytes, so re-uploading an existing one would cost a full upload
+	// every reconcile and store the same object. Skip the upload when the
+	// object already exists and re-derive the Result from the deterministic
+	// bytes (recomputed locally — no re-download), matching the local
+	// backend's skip-existing path. Only a confirmed StatObject success skips;
+	// any error (absent or transient) falls through to the idempotent upload.
 	if _, err := b.client.StatObject(ctx, b.bucket, key, minio.StatObjectOptions{}); err == nil {
 		digest, size, derr := hashTarGz(entries)
 		if derr != nil {
@@ -419,9 +417,12 @@ func streamTarGz(w io.Writer, hasher io.Writer, counter io.Writer, entries []Fil
 // Delete for that. minio-go's ListObjects returns a channel; we collect
 // into a slice first so a slow Remove doesn't block the listing.
 //
-// The keep-set + grace decision is delegated to selectPruneVictims, the
-// same helper the filesystem backend uses, so the two implementations
-// can't drift on when a superseded revision becomes eligible for deletion.
+// The keep-set + grace decision is delegated to planPrune, the same helper
+// the filesystem backend uses, so the two implementations can't drift. The
+// grace window runs from the LastModified of an empty <rev>.tar.gz.evicted
+// object, which the first Prune that sees a revision outside the keep-set
+// uploads next to the tarball. The markers come out of the same listing as
+// the tarballs, so a pass that changes nothing costs one LIST.
 func (b *S3Backend) Prune(ctx context.Context, namespace, name string, keepRevisions []string, grace time.Duration) error {
 	if namespace == "" || name == "" {
 		return fmt.Errorf("storage/s3: namespace/name required, got (%q,%q)", namespace, name)
@@ -444,7 +445,8 @@ func (b *S3Backend) Prune(ctx context.Context, namespace, name string, keepRevis
 	ctx, cancel := context.WithTimeout(ctx, 1*time.Minute)
 	defer cancel()
 
-	var cands []pruneCandidate
+	var arts []pruneCandidate
+	markers := map[string]pruneCandidate{}
 	for obj := range b.client.ListObjects(ctx, b.bucket, minio.ListObjectsOptions{
 		Prefix:    dir,
 		Recursive: false,
@@ -453,15 +455,33 @@ func (b *S3Backend) Prune(ctx context.Context, namespace, name string, keepRevis
 			return fmt.Errorf("storage/s3: list %q: %w", dir, obj.Err)
 		}
 		base := path.Base(obj.Key)
-		if !strings.HasSuffix(base, ".tar.gz") {
+		keepKey, isMarker := strings.CutSuffix(base, evictedMarkerSuffix)
+		if !strings.HasSuffix(keepKey, ".tar.gz") {
 			continue
 		}
-		cands = append(cands, pruneCandidate{keepKey: base, removeKey: obj.Key, mtime: obj.LastModified})
+		cand := pruneCandidate{keepKey: keepKey, removeKey: obj.Key, mtime: obj.LastModified}
+		if isMarker {
+			markers[keepKey] = cand
+		} else {
+			arts = append(arts, cand)
+		}
 	}
 
-	for _, key := range selectPruneVictims(cands, keepSet, b.clock(), grace) {
+	plan := planPrune(arts, markers, keepSet, b.clock(), grace)
+	// Tarballs go before their markers: a pass that fails in between leaves
+	// an orphaned marker the next pass removes, whereas the reverse order
+	// would restart the window of a revision whose grace has elapsed.
+	for _, key := range slices.Concat(plan.removeArtifacts, plan.removeMarkers) {
 		if err := b.client.RemoveObject(ctx, b.bucket, key, minio.RemoveObjectOptions{}); err != nil {
 			return fmt.Errorf("storage/s3: remove %q: %w", key, err)
+		}
+	}
+	for _, keepKey := range plan.markEvicted {
+		key := dir + evictedMarkerName(keepKey)
+		if _, err := b.client.PutObject(ctx, b.bucket, key, bytes.NewReader(nil), 0, minio.PutObjectOptions{
+			ContentType: "application/octet-stream",
+		}); err != nil {
+			return fmt.Errorf("storage/s3: mark evicted %q: %w", key, err)
 		}
 	}
 	return nil

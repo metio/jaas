@@ -233,9 +233,8 @@ func httpGetBytes(t *testing.T, url string) []byte {
 // TestEnvtest_ArtifactGCGrace_RetainsThenPrunes drives the publish →
 // re-render → fetch-within-grace → pruned-past-grace flow against a
 // real envtest apiserver and a real on-disk Store. Uses the real
-// wall-clock against a small grace so file mtimes (always real wall-
-// clock from Put) and the comparison clock agree without per-file
-// chtimes bookkeeping.
+// wall-clock against a small grace so marker mtimes and the comparison
+// clock agree without per-file chtimes bookkeeping.
 func TestEnvtest_ArtifactGCGrace_RetainsThenPrunes(t *testing.T) {
 	c := envtestClient(t)
 	ns := freshNamespace(t, c)
@@ -273,10 +272,9 @@ func TestEnvtest_ArtifactGCGrace_RetainsThenPrunes(t *testing.T) {
 
 	firstTarball := singleTarballFilename(t, storeRoot, ns, "grace")
 
-	// Re-render immediately. With grace=250ms, the second reconcile's
-	// supersession proxy is "now-ish" and the older tarball must
-	// survive — closing the pin→fetch race for consumers that read
-	// status.artifact a moment before the rewrite.
+	// Re-render immediately. The second reconcile evicts the older
+	// tarball, which must survive — closing the pin→fetch race for
+	// consumers that read status.artifact a moment before the rewrite.
 	if err := mutateSnippetFiles(c, key, map[string]string{"main.jsonnet": `{ rev: 2 }`}); err != nil {
 		t.Fatalf("update snippet to rev 2: %v", err)
 	}

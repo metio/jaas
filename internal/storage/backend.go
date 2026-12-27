@@ -50,14 +50,15 @@ type Backend interface {
 	// JsonnetSnippet.Status.History). An empty keepRevisions slice is a
 	// no-op — Prune never wipes all revisions; use Delete for that.
 	//
-	// grace is the minimum time a non-keep revision is retained after it
-	// was superseded. Supersession time is derived from storage metadata
-	// (the earliest mtime of any newer artifact under the same key) so
-	// the window survives operator restarts without extra bookkeeping.
+	// grace is the minimum time a revision is retained after it left the
+	// keep-set. The window runs from the first Prune that saw the revision
+	// outside the keep-set, recorded as the timestamp of an empty
+	// `<rev>.tar.gz.evicted` marker next to the tarball, so it survives
+	// operator restarts and leader hand-overs.
 	// grace == 0 disables the window and prunes eagerly — the historical
 	// behavior; grace > 0 closes the pin→fetch race in which a consumer
 	// reads status.artifact and dereferences the URL only after the
-	// operator pruned the superseded revision.
+	// operator pruned the evicted revision.
 	Prune(ctx context.Context, namespace, name string, keepRevisions []string, grace time.Duration) error
 
 	Delete(ctx context.Context, namespace, name string) error

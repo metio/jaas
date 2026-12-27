@@ -55,13 +55,15 @@ func TestStore_Open_RoundTripAndErrors(t *testing.T) {
 
 func TestLooksLikeOurArtifactFilename(t *testing.T) {
 	cases := map[string]bool{
-		"deadbeef.tar.gz":     true,
-		"ABC123.tar.gz.tmp":   true,
-		"main.tar.gz":         false, // 'm','n' aren't hex
-		".tar.gz":             false, // empty revision
-		"deadbeef":            false, // no recognized suffix
-		"deadbeef.tar":        false,
-		"deadbeef.tar.gz.bak": false,
+		"deadbeef.tar.gz":         true,
+		"ABC123.tar.gz.tmp":       true,
+		"deadbeef.tar.gz.evicted": true,
+		"main.tar.gz.evicted":     false,
+		"main.tar.gz":             false, // 'm','n' aren't hex
+		".tar.gz":                 false, // empty revision
+		"deadbeef":                false, // no recognized suffix
+		"deadbeef.tar":            false,
+		"deadbeef.tar.gz.bak":     false,
 	}
 	for name, want := range cases {
 		if got := looksLikeOurArtifactFilename(name); got != want {

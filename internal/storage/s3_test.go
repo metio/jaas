@@ -1052,9 +1052,7 @@ func TestS3_Open_RoundTripAndNotFound(t *testing.T) {
 }
 
 // A revision is content-addressed, so re-Putting the same revision must NOT
-// re-upload: an extra PUT re-stamps the object's LastModified, which keeps
-// advancing the supersession boundary Prune's grace window anchors on so a
-// just-evicted revision would leak in the bucket forever. The second Put skips
+// re-upload: every reconcile would transfer the whole artifact again. The second Put skips
 // the upload (StatObject hit) and still returns the correct Result.
 func TestS3_Put_SameRevisionSkipsReupload(t *testing.T) {
 	b, fake, _ := newTestS3Backend(t, "")
@@ -1079,7 +1077,7 @@ func TestS3_Put_SameRevisionSkipsReupload(t *testing.T) {
 	afterSecond := fake.writes
 	fake.mu.Unlock()
 	if afterSecond != 1 {
-		t.Errorf("second Put re-uploaded an existing revision (writes = %d, want 1); LastModified is re-stamped and grace-window pruning breaks", afterSecond)
+		t.Errorf("second Put re-uploaded an existing revision (writes = %d, want 1)", afterSecond)
 	}
 	if second.DigestSHA256 != first.DigestSHA256 || second.SizeBytes != first.SizeBytes {
 		t.Errorf("skip-existing Result = (%s, %d), want (%s, %d)", second.DigestSHA256, second.SizeBytes, first.DigestSHA256, first.SizeBytes)
@@ -1169,5 +1167,57 @@ func TestS3_Prune_GraceStartsAtKeepSetEviction(t *testing.T) {
 		if got := fake.has(key); got != want {
 			t.Errorf("%s stored = %v, want %v", key, got, want)
 		}
+	}
+}
+
+// Deleting a snippet takes the eviction markers along with the tarballs.
+func TestS3_Delete_RemovesEvictedMarkers(t *testing.T) {
+	b, fake, _ := newClockedS3Backend(t)
+	ctx := context.Background()
+	putS3Revisions(t, b, "a", "b")
+	if err := b.Prune(ctx, "ns", "n", []string{"b"}, time.Hour); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if !fake.has("ns/n/a.tar.gz.evicted") {
+		t.Fatal("evicted revision a has no marker")
+	}
+	if err := b.Delete(ctx, "ns", "n"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.objects) != 0 {
+		t.Errorf("Delete left %d objects behind", len(fake.objects))
+	}
+}
+
+func TestS3_HTTPHandler_DoesNotServeEvictedMarker(t *testing.T) {
+	b, _, _ := newClockedS3Backend(t)
+	putS3Revisions(t, b, "a", "b")
+	if err := b.Prune(context.Background(), "ns", "n", []string{"b"}, time.Hour); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	for path, want := range map[string]int{
+		"/ns/n/a.tar.gz":         http.StatusOK,
+		"/ns/n/a.tar.gz.evicted": http.StatusNotFound,
+	} {
+		rec := httptest.NewRecorder()
+		b.HTTPHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		if rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
+// A marker upload that fails surfaces as an error and leaves the tarball.
+func TestS3_Prune_MarkFailurePropagates(t *testing.T) {
+	b, fake, _ := newClockedS3Backend(t)
+	putS3Revisions(t, b, "a", "b")
+	fake.failPut = "denied"
+	if err := b.Prune(context.Background(), "ns", "n", []string{"b"}, time.Hour); err == nil {
+		t.Error("Prune must surface a failed marker upload")
+	}
+	if !fake.has("ns/n/a.tar.gz") {
+		t.Error("revision a was removed although its eviction could not be recorded")
 	}
 }
