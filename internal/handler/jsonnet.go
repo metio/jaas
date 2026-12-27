@@ -23,6 +23,7 @@ import (
 	"github.com/google/go-jsonnet"
 
 	"github.com/metio/jaas/internal/eval"
+	"github.com/metio/jaas/internal/snippetroute"
 )
 
 const extVarPrefix = "JAAS_EXT_VAR_"
@@ -193,12 +194,22 @@ func ParseExtVars(environ []string) map[string]string {
 	return result
 }
 
+// resolveSnippet maps the request's snippet name to the file to evaluate. The
+// name is compared as received and never cleaned, so escaped ".." segments
+// cannot alias another snippet.
 func resolveSnippet(name string, snippets []string, snippetDirectories []string) (string, bool) {
+	// An exact match cannot shadow another value's route: flag validation
+	// rejects two different values that share one.
 	if slices.Contains(snippets, name) {
 		return name, true
 	}
 	if name == "" {
 		return "", false
+	}
+	for _, snippet := range snippets {
+		if snippetroute.Name(snippet) == name {
+			return snippet, true
+		}
 	}
 	relative := name + "/main.jsonnet"
 	for _, dir := range snippetDirectories {
