@@ -94,7 +94,7 @@ The Jsonnet HTTP server listens on port `8080` (configurable via `ports.http`).
 
 JaaS watches `JsonnetSnippet` and `JsonnetLibrary` CRs, evaluates snippets, and
 publishes the results as `ExternalArtifact` resources. Downstream Flux consumers
-(kustomize-controller, helm-controller, stageset-controller) fetch the rendered
+(kustomize-controller, stageset-controller) fetch the rendered
 JSON from the artifact server.
 
 ```shell

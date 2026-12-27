@@ -41,7 +41,7 @@ After a successful publish, JaaS writes the following fields under `status.artif
 |---|---|---|
 | `url` | string | HTTP URL of the published tarball. Revision-addressed: `<storage-base-url>/<namespace>/<name>/sha256-<hex>.tar.gz`; the file name is the `revision` with `:` replaced by `-`. Byte-stable for the lifetime of the revision in the keep-set — re-publishing a different revision does not mutate the bytes at this URL. |
 | `path` | string | Storage-backend-relative path of the tarball. |
-| `revision` | string | `sha256:<hex>` content hash of the artifact. In `rendered` output mode this is the sha256 of the evaluated JSON; in `source` mode it is a deterministic hash over all source files (sorted by filename). |
+| `revision` | string | `sha256:<hex>` content hash of the artifact: a hash over every tarball member's path and content, sorted by path. In `rendered` output mode those members are `rendered.json` and `kustomization.yaml`; in `source` mode they are all source files. |
 | `digest` | string | `sha256:<hex>` of the tarball bytes (the `.tar.gz` itself, not the content). Used by Flux consumers to verify integrity after download. |
 | `size` | int64 | Tarball size in bytes. |
 | `lastUpdateTime` | string | RFC3339 timestamp of the most recent successful publish. |
@@ -69,8 +69,8 @@ clears).
 ## What downstream consumers rely on
 
 **Gate on `Ready=True` before fetching.** Every Flux consumer — including
-`kustomize-controller`, `helm-controller`, and JaaS's own chained-snippet
-`sourceRef` resolver — treats an `ExternalArtifact` as not-yet-consumable until
+`kustomize-controller` and JaaS's own chained-snippet `sourceRef` resolver —
+treats an `ExternalArtifact` as not-yet-consumable until
 `status.conditions[Ready].status == "True"`. A snippet that has not yet
 completed its first successful reconcile will have no `Ready` condition (or
 `Ready=False`) and leaves chained snippets blocked with reason `SourceNotReady`.
@@ -101,7 +101,7 @@ The tarball layout depends on `spec.output` of the originating `JsonnetSnippet`:
 
 | `spec.output` | Tarball contents |
 |---|---|
-| `rendered` (default) | A single `rendered.json` holding the evaluated JSON output. |
+| `rendered` (default) | `rendered.json`, holding the evaluated JSON output, and a constant `kustomization.yaml` that lists it, which makes a Flux `Kustomization` apply `rendered.json`. |
 | `source` | Every source file from the resolved snippet source (inline `spec.files` or the files extracted from the `spec.sourceRef` tarball), with their original relative paths. |
 
 All tarballs are produced deterministically: entries are sorted by path and
