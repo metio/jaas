@@ -42,6 +42,22 @@ snippet name:
 curl http://127.0.0.1:8080/jsonnet/examples/snippets/example.jsonnet
 ```
 
+The snippet name is the path without `./` segments, repeated slashes and the
+leading `/`, so an absolute path follows the endpoint directly:
+
+```shell
+./jaas --snippet /etc/jaas/a.jsonnet
+curl http://127.0.0.1:8080/jsonnet/etc/jaas/a.jsonnet
+```
+
+Two different values that lead to the same snippet name, such as `/a.jsonnet` and
+`a.jsonnet`, stop JaaS at startup with exit code 2, as does a value that names no
+file, such as `/` or `.`.
+
+A path that starts with `../` is reachable only with its dots escaped, as in
+`/jsonnet/%2E%2E/x.jsonnet`, because the server resolves a plain `..` before it
+looks up the snippet. Use an absolute path for such a file instead.
+
 Both `--snippet` and `--snippet-directory` are repeatable, so one process serves
 several roots:
 
