@@ -109,6 +109,16 @@ func TestFlags_Validate_RejectsInvalid(t *testing.T) {
 		{"log-format bogus", func(f *cliflags.Flags) { *f.LogFormat = "yaml" }},
 		{"webhook-cert-mode bogus", func(f *cliflags.Flags) { *f.WebhookCertMode = "vault" }},
 		{"storage-backend bogus", func(f *cliflags.Flags) { *f.StorageBackend = "gcs" }},
+		{"snippet empty", func(f *cliflags.Flags) { *f.Snippets = []string{""} }},
+		{"snippet dot", func(f *cliflags.Flags) { *f.Snippets = []string{"."} }},
+		{"snippet parent", func(f *cliflags.Flags) { *f.Snippets = []string{".."} }},
+		{"snippet root", func(f *cliflags.Flags) { *f.Snippets = []string{"/"} }},
+		{"snippets absolute and relative share a route", func(f *cliflags.Flags) {
+			*f.Snippets = []string{"/a.jsonnet", "a.jsonnet"}
+		}},
+		{"snippets dot-relative and relative share a route", func(f *cliflags.Flags) {
+			*f.Snippets = []string{"./a.jsonnet", "b.jsonnet", "a.jsonnet"}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,6 +128,40 @@ func TestFlags_Validate_RejectsInvalid(t *testing.T) {
 				t.Fatalf("%s: expected a validation error, got nil", tt.name)
 			}
 		})
+	}
+}
+
+func TestFlags_Validate_AcceptsSnippets(t *testing.T) {
+	tests := map[string][]string{
+		"identical value twice": {"/a.jsonnet", "/a.jsonnet"},
+		"parent-relative path":  {"../x.jsonnet"},
+		"absolute path":         {"/etc/jaas/a.jsonnet"},
+		"distinct routes":       {"/a.jsonnet", "./b.jsonnet", "../a.jsonnet"},
+	}
+	for name, snippets := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := validFlags(t)
+			*f.Snippets = snippets
+			if err := f.Validate(); err != nil {
+				t.Fatalf("snippets %q should validate, got %v", snippets, err)
+			}
+		})
+	}
+}
+
+// The message has to name both values and the URL, since each value looks valid
+// on its own.
+func TestFlags_Validate_SnippetClashMessage(t *testing.T) {
+	f := validFlags(t)
+	*f.JsonnetEndpointPath = "render"
+	*f.Snippets = []string{"/a.jsonnet", "a.jsonnet"}
+	err := f.Validate()
+	if err == nil {
+		t.Fatal("expected a validation error, got nil")
+	}
+	want := `--snippet "/a.jsonnet" and "a.jsonnet" are both served at /render/a.jsonnet`
+	if err.Error() != want {
+		t.Errorf("error = %q, want %q", err, want)
 	}
 }
 

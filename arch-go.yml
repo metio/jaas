@@ -30,3 +30,12 @@ dependenciesRules:
         - "**.internal.**"
       external:
         - "**"
+  # The --snippet route rule is shared by the flag validation and the HTTP
+  # handler. Standard library only, so importing it pulls neither go-jsonnet
+  # into the flag documentation generator nor pflag into the handler.
+  - package: "**.internal.snippetroute"
+    shouldNotDependsOn:
+      internal:
+        - "**.internal.**"
+      external:
+        - "**"

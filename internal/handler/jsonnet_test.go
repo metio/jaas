@@ -3199,3 +3199,43 @@ func TestJsonnetHandler_ServesSnippetAtCleanedPath(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveSnippet_NormalisedSnippetValues(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "hello"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hello", "main.jsonnet"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := map[string]struct {
+		request     string
+		snippets    []string
+		directories []string
+		want        string
+		wantOK      bool
+	}{
+		"absolute by route":        {request: "etc/jaas/a.jsonnet", snippets: []string{"/etc/jaas/a.jsonnet"}, want: "/etc/jaas/a.jsonnet", wantOK: true},
+		"absolute exact":           {request: "/etc/jaas/a.jsonnet", snippets: []string{"/etc/jaas/a.jsonnet"}, want: "/etc/jaas/a.jsonnet", wantOK: true},
+		"dot-relative by route":    {request: "rel.jsonnet", snippets: []string{"./rel.jsonnet"}, want: "./rel.jsonnet", wantOK: true},
+		"dot-relative exact":       {request: "./rel.jsonnet", snippets: []string{"./rel.jsonnet"}, want: "./rel.jsonnet", wantOK: true},
+		"double slash by route":    {request: "a/b.jsonnet", snippets: []string{"a//b.jsonnet"}, want: "a//b.jsonnet", wantOK: true},
+		"double slash exact":       {request: "a//b.jsonnet", snippets: []string{"a//b.jsonnet"}, want: "a//b.jsonnet", wantOK: true},
+		"inner parent by route":    {request: "y.jsonnet", snippets: []string{"./x/../y.jsonnet"}, want: "./x/../y.jsonnet", wantOK: true},
+		"inner parent exact":       {request: "./x/../y.jsonnet", snippets: []string{"./x/../y.jsonnet"}, want: "./x/../y.jsonnet", wantOK: true},
+		"leading parent exact":     {request: "../x.jsonnet", snippets: []string{"../x.jsonnet"}, want: "../x.jsonnet", wantOK: true},
+		"leading parent stripped":  {request: "x.jsonnet", snippets: []string{"../x.jsonnet"}},
+		"request is not cleaned":   {request: "a/../x.jsonnet", snippets: []string{"x.jsonnet"}},
+		"empty name matches no /":  {request: "", snippets: []string{"/"}},
+		"route wins over the dirs": {request: "hello", snippets: []string{"./hello"}, directories: []string{dir}, want: "./hello", wantOK: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, ok := resolveSnippet(tt.request, tt.snippets, tt.directories)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("resolveSnippet(%q, %q) = %q, %v; want %q, %v", tt.request, tt.snippets, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

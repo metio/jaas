@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/spf13/pflag"
+
+	"github.com/metio/jaas/internal/snippetroute"
 )
 
 // Groups is the ordered list of flag-group section names. The order here is
@@ -157,12 +159,6 @@ type Flags struct {
 // published default is the symbolic formula — see hack/flaggen).
 type DefaultFunc func() int
 
-// Validate rejects flag values pflag accepts as well-typed but that are
-// semantically invalid: negative caps, ports outside 1..65535, and negative
-// durations. pflag only type-coerces, so these surface here. run maps a non-nil
-// result to exit code 2 (flag-usage error). Zero is a valid, documented value
-// for the caps (disable / use the engine default), so only negatives are
-// rejected.
 // validEndpointPath reports whether s is a single clean URL path segment safe to
 // interpolate into the "/<path>/{snippet...}" mux pattern. Anything else — empty,
 // spaces, slashes, or the {} pattern metacharacters — would either register a
@@ -194,6 +190,23 @@ func validBindAddress(name, addr string) error {
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
 		return fmt.Errorf("%s port must be an integer in 1..65535, got %q", name, addr)
+	}
+	return nil
+}
+
+// validSnippets checks that every --snippet value names a file and that no two
+// different values are served at the same path. Repeating a value is harmless.
+func validSnippets(endpointPath string, snippets []string) error {
+	byRoute := make(map[string]string, len(snippets))
+	for _, snippet := range snippets {
+		route := snippetroute.Name(snippet)
+		if route == "" || route == "." || route == ".." {
+			return fmt.Errorf("--snippet %q names no file", snippet)
+		}
+		if other, ok := byRoute[route]; ok && other != snippet {
+			return fmt.Errorf("--snippet %q and %q are both served at /%s/%s", other, snippet, endpointPath, route)
+		}
+		byRoute[route] = snippet
 	}
 	return nil
 }
@@ -294,6 +307,9 @@ func (f *Flags) Validate() error {
 	if !validEndpointPath(*f.JsonnetEndpointPath) {
 		return fmt.Errorf("--jsonnet-endpoint-path must be a single non-empty path segment matching [A-Za-z0-9._-], got %q", *f.JsonnetEndpointPath)
 	}
+	if err := validSnippets(*f.JsonnetEndpointPath, *f.Snippets); err != nil {
+		return err
+	}
 
 	durations := []struct {
 		name string
@@ -359,7 +375,7 @@ func Register(fs *pflag.FlagSet, maxConcurrentEvalsDefault DefaultFunc) *Flags {
 	f := &Flags{}
 
 	f.LibraryPaths = fs.StringArray("library-path", nil, "The path of a directory containing jsonnet libraries (can be specified multiple times). Rightmost matching library will be used.")
-	f.Snippets = fs.StringArray("snippet", nil, "The path of a jsonnet file to serve (can be specified multiple times). The value is used verbatim both as the file to evaluate and as the request path that serves it, e.g. --snippet=dir/foo.jsonnet is requested at /<jsonnet-endpoint>/dir/foo.jsonnet.")
+	f.Snippets = fs.StringArray("snippet", nil, "The path of a jsonnet file to serve (can be specified multiple times). The file is evaluated at the path given and served at /<jsonnet-endpoint>/ followed by that path cleaned of ./ segments, repeated slashes and a leading /, e.g. --snippet=/etc/jaas/foo.jsonnet is requested at /<jsonnet-endpoint>/etc/jaas/foo.jsonnet. Two values that clean to the same path are rejected at startup.")
 	f.SnippetDirectories = fs.StringArray("snippet-directory", nil, "The path of a directory containing snippets as subdirectories (can be specified multiple times). Snippets will be loaded from subdirectories of the given path, where the directory name is the snippet name.")
 	f.ExtVarFlags = fs.StringArray("ext-var", nil, "External variable as KEY=VALUE for std.extVar lookups (can be specified multiple times). Takes precedence over JAAS_EXT_VAR_* env vars on conflict.")
 	f.ShowVersion = fs.Bool("version", false, "Print version and exit")
