@@ -299,6 +299,116 @@ func TestEnvtest_ArtifactGCGrace_RetainsThenPrunes(t *testing.T) {
 	}
 }
 
+// graceHistoryFixture publishes three renders of a snippet with history 3 and
+// returns once all of them are older than the grace window.
+func graceHistoryFixture(t *testing.T, name string, grace time.Duration) (*SnippetReconciler, client.Client, types.NamespacedName, string) {
+	t.Helper()
+	c := envtestClient(t)
+	ns := freshNamespace(t, c)
+	root := t.TempDir()
+	store, err := storage.New(root)
+	if err != nil {
+		t.Fatalf("storage.New: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	r := &SnippetReconciler{Client: c, Scheme: envtestScheme(t), Logger: discardLoggerEnvtest()}
+	r.Publisher = NewPublisher(store, "http://jaas-storage.test.svc.cluster.local:8082")
+	r.Publisher.GCGrace = grace
+
+	key := applyJsonnetSnippet(t, c, &jaasv1.JsonnetSnippet{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec: jaasv1.JsonnetSnippetSpec{
+			ServiceAccountName: "tenant",
+			SnippetSource: jaasv1.SnippetSource{
+				Files: map[string]string{"main.jsonnet": `{ rev: "A" }`},
+			},
+			Output:  jaasv1.OutputRendered,
+			History: 3,
+		},
+	})
+	driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 5)
+	for _, rev := range []string{"B", "C"} {
+		if err := mutateSnippetFiles(c, key, map[string]string{"main.jsonnet": `{ rev: "` + rev + `" }`}); err != nil {
+			t.Fatalf("render %s: %v", rev, err)
+		}
+		driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 5)
+	}
+	dir := filepath.Join(root, ns, name)
+	wantStored(t, dir, "three renders under history 3", 3, 0)
+	time.Sleep(grace + 100*time.Millisecond)
+	return r, c, key, dir
+}
+
+// wantStored asserts how many tarballs and eviction markers dir holds.
+func wantStored(t *testing.T, dir, when string, tarballs, markers int) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read storage dir %s: %v", dir, err)
+	}
+	var gotTarballs, gotMarkers int
+	for _, e := range entries {
+		switch {
+		case strings.HasSuffix(e.Name(), ".tar.gz"):
+			gotTarballs++
+		case strings.HasSuffix(e.Name(), ".tar.gz.evicted"):
+			gotMarkers++
+		}
+	}
+	if gotTarballs != tarballs || gotMarkers != markers {
+		t.Fatalf("%s: %d tarballs and %d markers stored, want %d and %d", when, gotTarballs, gotMarkers, tarballs, markers)
+	}
+}
+
+// updateSnippetSpec refetches the snippet and applies mutate to its spec.
+func updateSnippetSpec(t *testing.T, c client.Client, key types.NamespacedName, mutate func(*jaasv1.JsonnetSnippetSpec)) {
+	t.Helper()
+	var s jaasv1.JsonnetSnippet
+	if err := c.Get(context.Background(), key, &s); err != nil {
+		t.Fatalf("get snippet: %v", err)
+	}
+	mutate(&s.Spec)
+	if err := c.Update(context.Background(), &s); err != nil {
+		t.Fatalf("update snippet: %v", err)
+	}
+}
+
+// Lowering spec.history evicts revisions without a new render; they stay
+// fetchable for the grace window from that eviction.
+func TestEnvtest_ArtifactGCGrace_HistoryDecreaseRetainsEvicted(t *testing.T) {
+	const grace = 250 * time.Millisecond
+	r, c, key, dir := graceHistoryFixture(t, "history-decrease", grace)
+
+	updateSnippetSpec(t, c, key, func(s *jaasv1.JsonnetSnippetSpec) { s.History = 1 })
+	driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 1)
+	wantStored(t, dir, "evicting reconcile", 3, 2)
+
+	time.Sleep(grace + 100*time.Millisecond)
+	driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 1)
+	wantStored(t, dir, "past grace", 1, 0)
+}
+
+// A suspended snippet keeps everything in status.history, so lowering
+// spec.history while suspended evicts at the first publish after resume.
+func TestEnvtest_ArtifactGCGrace_HistoryLoweredWhileSuspended(t *testing.T) {
+	const grace = 250 * time.Millisecond
+	r, c, key, dir := graceHistoryFixture(t, "history-suspended", grace)
+
+	updateSnippetSpec(t, c, key, func(s *jaasv1.JsonnetSnippetSpec) { s.Suspend = true; s.History = 1 })
+	driveToReady(t, r, c, key, metav1.ConditionFalse, ReasonSuspended, 1)
+	wantStored(t, dir, "suspended", 3, 0)
+	time.Sleep(grace + 100*time.Millisecond)
+
+	updateSnippetSpec(t, c, key, func(s *jaasv1.JsonnetSnippetSpec) { s.Suspend = false })
+	driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 1)
+	wantStored(t, dir, "first publish after resume", 3, 2)
+
+	time.Sleep(grace + 100*time.Millisecond)
+	driveToReady(t, r, c, key, metav1.ConditionTrue, ReasonSynced, 1)
+	wantStored(t, dir, "past grace", 1, 0)
+}
+
 // singleTarballFilename returns the only `.tar.gz` filename under
 // <root>/<ns>/<name>/. Fails the test if the directory holds zero or
 // more than one tarball, which means the test fixture is broken.

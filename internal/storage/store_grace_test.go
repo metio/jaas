@@ -313,3 +313,106 @@ func TestPrune_KeepSetAndGraceProperty(t *testing.T) {
 		})
 	}
 }
+
+const testGrace = 5 * time.Minute
+
+// graceStore is a filesystem Store on a steppable clock, holding revisions of
+// ns/n whose tarballs have chosen ages.
+type graceStore struct {
+	*Store
+	t   *testing.T
+	now time.Time
+}
+
+func newGraceStore(t *testing.T, ages map[string]time.Duration) *graceStore {
+	t.Helper()
+	g := &graceStore{Store: newTestStore(t), t: t, now: time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)}
+	g.SetNow(func() time.Time { return g.now })
+	for rev, age := range ages {
+		if _, err := g.Put(context.Background(), "ns", "n", rev, []FileEntry{{Path: "f", Content: []byte(rev)}}); err != nil {
+			t.Fatalf("Put %s: %v", rev, err)
+		}
+		touchMtime(t, g.RootPath(), "ns/n/"+rev+".tar.gz", g.now.Add(-age))
+	}
+	return g
+}
+
+func (g *graceStore) prune(grace time.Duration, keep ...string) {
+	g.t.Helper()
+	if err := g.Prune(context.Background(), "ns", "n", keep, grace); err != nil {
+		g.t.Fatalf("Prune(keep=%v, grace=%v): %v", keep, grace, err)
+	}
+}
+
+// wantFiles asserts the exact content of the snippet's directory.
+func (g *graceStore) wantFiles(when string, want ...string) {
+	g.t.Helper()
+	got, err := g.fs.ReadDirNames(filepath.Join("ns", "n"))
+	if err != nil {
+		g.t.Fatalf("list: %v", err)
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		g.t.Errorf("%s: files = %v, want %v", when, got, want)
+	}
+}
+
+// The grace window starts when a revision leaves the keep-set, whatever the
+// tarballs' own mtimes say.
+func TestPrune_GraceStartsAtEviction(t *testing.T) {
+	cases := []struct {
+		name    string
+		ages    map[string]time.Duration
+		keep    []string
+		evicted []string
+	}{
+		{
+			name:    "oldest of several retained revisions",
+			ages:    map[string]time.Duration{"a1": 60 * time.Minute, "a2": 40 * time.Minute, "a3": time.Minute},
+			keep:    []string{"a3", "a2"},
+			evicted: []string{"a1"},
+		},
+		{
+			name:    "history lowered without a new render",
+			ages:    map[string]time.Duration{"a": 60 * time.Minute, "b": 40 * time.Minute, "c": 20 * time.Minute},
+			keep:    []string{"c"},
+			evicted: []string{"a", "b"},
+		},
+		{
+			name:    "orphan newer than every kept revision",
+			ages:    map[string]time.Duration{"a": 60 * time.Minute, "f0": 30 * time.Minute},
+			keep:    []string{"a"},
+			evicted: []string{"f0"},
+		},
+		{
+			name:    "equal mtimes",
+			ages:    map[string]time.Duration{"a": 10 * time.Minute, "b": 10 * time.Minute},
+			keep:    []string{"b"},
+			evicted: []string{"a"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGraceStore(t, tc.ages)
+			var kept, all []string
+			for _, rev := range tc.keep {
+				kept = append(kept, rev+".tar.gz")
+			}
+			all = slices.Clone(kept)
+			for _, rev := range tc.evicted {
+				all = append(all, rev+".tar.gz", rev+".tar.gz.evicted")
+			}
+
+			g.prune(testGrace, tc.keep...)
+			g.wantFiles("evicting pass", all...)
+
+			g.now = g.now.Add(testGrace - time.Second)
+			g.prune(testGrace, tc.keep...)
+			g.wantFiles("just inside the window", all...)
+
+			g.now = g.now.Add(time.Second)
+			g.prune(testGrace, tc.keep...)
+			g.wantFiles("window elapsed", kept...)
+		})
+	}
+}
