@@ -76,6 +76,16 @@ func TestFlags_Validate_RejectsInvalid(t *testing.T) {
 		{"negative evaluation-timeout", func(f *cliflags.Flags) { *f.EvaluationTimeout = -time.Second }},
 		{"negative shutdown-delay", func(f *cliflags.Flags) { *f.ShutdownDelay = -time.Second }},
 		{"negative webhook-cert-validity", func(f *cliflags.Flags) { *f.WebhookCertValidity = -time.Hour }},
+		{"webhook-cert-validity 30s", func(f *cliflags.Flags) { *f.WebhookCertValidity = 30 * time.Second }},
+		{"webhook-cert-validity 1m", func(f *cliflags.Flags) { *f.WebhookCertValidity = time.Minute }},
+		{"webhook-cert-validity just below the minimum", func(f *cliflags.Flags) {
+			*f.WebhookCertValidity = cliflags.MinWebhookCertValidity - time.Nanosecond
+		}},
+		{"self-signed webhook without a config name", func(f *cliflags.Flags) {
+			*f.EnableFluxIntegration = true
+			*f.EnableWebhook = true
+			*f.WebhookCertMode = "self-signed"
+		}},
 		// An endpoint path with a space / brace / slash would panic net/http's
 		// pattern parser at bind time; empty registers a dead route. Validate
 		// must reject all of these as a clean exit-2 flag error instead.
@@ -108,5 +118,77 @@ func TestFlags_Validate_RejectsInvalid(t *testing.T) {
 				t.Fatalf("%s: expected a validation error, got nil", tt.name)
 			}
 		})
+	}
+}
+
+func TestFlags_Validate_AcceptsWebhookEdgeCases(t *testing.T) {
+	enableWebhook := func(f *cliflags.Flags, mode, vwcName string) {
+		*f.EnableFluxIntegration = true
+		*f.EnableWebhook = true
+		*f.WebhookCertMode = mode
+		*f.WebhookVWCName = vwcName
+	}
+	tests := []struct {
+		name   string
+		mutate func(*cliflags.Flags)
+	}{
+		{"validity zero selects the default", func(f *cliflags.Flags) { *f.WebhookCertValidity = 0 }},
+		{"validity at the minimum", func(f *cliflags.Flags) { *f.WebhookCertValidity = cliflags.MinWebhookCertValidity }},
+		{"self-signed with a config name", func(f *cliflags.Flags) { enableWebhook(f, "self-signed", "v") }},
+		{"cert-manager without a config name", func(f *cliflags.Flags) { enableWebhook(f, "cert-manager", "") }},
+		{"self-signed with the webhook disabled", func(f *cliflags.Flags) {
+			*f.EnableFluxIntegration = true
+			*f.WebhookCertMode = "self-signed"
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := validFlags(t)
+			tt.mutate(f)
+			if err := f.Validate(); err != nil {
+				t.Fatalf("should validate, got %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateEvalLimits(t *testing.T) {
+	tests := []struct {
+		name     string
+		maxStack int
+		timeout  time.Duration
+		want     string
+	}{
+		{"zero", 0, 0, ""},
+		{"positive", 500, 5 * time.Second, ""},
+		{"negative max-stack", -1, 0, "--max-stack must be >= 0, got -1"},
+		{"negative evaluation-timeout", 0, -time.Second, "--evaluation-timeout must be >= 0, got -1s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertError(t, cliflags.ValidateEvalLimits(tt.maxStack, tt.timeout), tt.want)
+		})
+	}
+}
+
+func TestValidateLogging(t *testing.T) {
+	for _, level := range []string{"debug", "info", "warn", "error"} {
+		for _, format := range []string{"json", "text"} {
+			assertError(t, cliflags.ValidateLogging(level, format), "")
+		}
+	}
+	assertError(t, cliflags.ValidateLogging("bogus", "json"), `--log-level must be one of [debug info warn error], got "bogus"`)
+	assertError(t, cliflags.ValidateLogging("info", "yaml"), `--log-format must be one of [json text], got "yaml"`)
+}
+
+// assertError compares err's text to want, where an empty want means no error.
+func assertError(t *testing.T, err error, want string) {
+	t.Helper()
+	got := ""
+	if err != nil {
+		got = err.Error()
+	}
+	if got != want {
+		t.Errorf("error = %q, want %q", got, want)
 	}
 }
