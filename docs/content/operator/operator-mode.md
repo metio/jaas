@@ -55,13 +55,13 @@ Each reconcile of a `JsonnetSnippet` evaluates the snippet and writes the result
 into a tar.gz, then upserts a Flux `ExternalArtifact` CR whose
 `status.artifact.url` points at the operator's storage HTTP server. In the
 default `rendered` output mode the archive holds `rendered.json` — the evaluated
-JSON — and a `kustomization.yaml` that lists it. The published
-artifact's URL is also mirrored onto the snippet's own `status.artifactURL`, so
-`kubectl describe jsonnetsnippet` answers "where is my rendered output?" without
-a second lookup.
+JSON — and a `kustomization.yaml` that lists it. The published artifact's URL is
+also mirrored onto the snippet's own `status.artifactURL`, so `kubectl describe
+jsonnetsnippet` answers "where is my rendered output?" without a second lookup.
 
 Any controller that understands Flux's `ExternalArtifact` reads the result by
-pointing a `sourceRef` at it:
+pointing a `sourceRef` at it. This `Kustomization` applies the ConfigMap that the
+[minimal snippet](#a-minimal-snippet) renders:
 
 ```yaml
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -93,7 +93,7 @@ its build. An empty array (`[]`) applies nothing.
 ## A minimal snippet
 
 The simplest `JsonnetSnippet` carries its Jsonnet inline in `spec.files` and
-seeds two external variables:
+seeds two external variables. It renders a ConfigMap:
 
 ```yaml
 apiVersion: v1
@@ -113,9 +113,14 @@ spec:
   files:
     main.jsonnet: |
       {
-        greeting: 'hello',
-        recipient: std.extVar('audience'),
-        timestamp: std.extVar('now'),
+        apiVersion: 'v1',
+        kind: 'ConfigMap',
+        metadata: { name: 'hello-world', namespace: 'default' },
+        data: {
+          greeting: 'hello',
+          recipient: std.extVar('audience'),
+          timestamp: std.extVar('now'),
+        },
       }
   externalVariables:
     - name: audience

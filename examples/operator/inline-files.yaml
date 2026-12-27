@@ -6,11 +6,14 @@
 # the rendered JSON into a tar.gz, and upserts an ExternalArtifact CR
 # pointing at the operator's storage HTTP server.
 #
-# Downstream Flux consumers reference the ExternalArtifact by name to
-# read the rendered output:
+# The snippet renders a ConfigMap. Downstream Flux consumers reference the
+# ExternalArtifact by name; this Kustomization applies the ConfigMap:
 #
 #   apiVersion: kustomize.toolkit.fluxcd.io/v1
 #   kind: Kustomization
+#   metadata:
+#     name: consume-rendered
+#     namespace: default
 #   spec:
 #     interval: 10m
 #     prune: true
@@ -64,9 +67,14 @@ spec:
   files:
     main.jsonnet: |
       {
-        greeting: 'hello',
-        recipient: std.extVar('audience'),
-        timestamp: std.extVar('now'),
+        apiVersion: 'v1',
+        kind: 'ConfigMap',
+        metadata: { name: 'hello-world', namespace: 'default' },
+        data: {
+          greeting: 'hello',
+          recipient: std.extVar('audience'),
+          timestamp: std.extVar('now'),
+        },
       }
   externalVariables:
     - name: audience

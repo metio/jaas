@@ -13,11 +13,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	fluxkustomize "github.com/fluxcd/pkg/kustomize"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/yaml"
 
+	jaasv1 "github.com/metio/jaas/api/v1"
+	"github.com/metio/jaas/internal/eval"
 	"github.com/metio/jaas/internal/storage"
 )
 
@@ -132,6 +137,52 @@ func TestPublish_RenderedArtifact_KustomizationShapes(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Errorf("a Kustomization would apply %d objects, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// The documented Kustomization consumes the hello-world snippet shown with it,
+// so that snippet has to render something a Kustomization applies.
+func TestDocumentedSnippet_KustomizationApplies(t *testing.T) {
+	for _, path := range []string{
+		"../../examples/operator/inline-files.yaml",
+		"../../docs/content/operator/operator-mode.md",
+	} {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			// Markdown fences delimit YAML documents like "---" does; the prose
+			// between them holds no JsonnetSnippet.
+			fence := regexp.MustCompile("(?m)^(```.*|---)$")
+			checked := 0
+			for _, doc := range fence.Split(string(raw), -1) {
+				if !strings.Contains(doc, "\nkind: JsonnetSnippet\n") {
+					continue
+				}
+				var snip jaasv1.JsonnetSnippet
+				if err := yaml.Unmarshal([]byte(doc), &snip); err != nil {
+					t.Fatalf("decode JsonnetSnippet: %v", err)
+				}
+				checked++
+				extVars, extCode := splitVariables(snip.Spec.ExternalVariables)
+				rendered, err := eval.EvaluateAnonymousSnippet(context.Background(), snip.Spec.EntryFile,
+					snip.Spec.Files[snip.Spec.EntryFile], eval.Options{ExtVars: extVars, ExtCode: extCode})
+				if err != nil {
+					t.Fatalf("evaluate %s: %v", snip.Name, err)
+				}
+				got, err := buildAsKustomizeController(t, rendered)
+				if err != nil {
+					t.Fatalf("kustomize build of %s: %v", snip.Name, err)
+				}
+				if got != 1 {
+					t.Errorf("a Kustomization would apply %d objects of %s, want 1", got, snip.Name)
+				}
+			}
+			if checked != 1 {
+				t.Errorf("found %d JsonnetSnippets, want 1", checked)
 			}
 		})
 	}

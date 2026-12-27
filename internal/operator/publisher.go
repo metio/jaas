@@ -65,11 +65,11 @@ type Publisher struct {
 
 	// MaxArtifactBytes caps the published content size in bytes. The cap
 	// measures the sum of the tarball members' content — the evaluated JSON
-	// plus a small constant kustomization in Output=rendered mode, the whole sourceFiles tree in Output=source
-	// mode — so it bounds what actually lands on disk/S3 in either mode. A
-	// snippet over the cap fails with ErrArtifactTooLarge before any
-	// write, so one runaway snippet can't fill the storage volume. Zero
-	// disables.
+	// plus a small constant kustomization in Output=rendered mode, the
+	// whole sourceFiles tree in Output=source mode — so it bounds what
+	// actually lands on disk/S3 in either mode. A snippet over the cap
+	// fails with ErrArtifactTooLarge before any write, so one runaway
+	// snippet can't fill the storage volume. Zero disables.
 	MaxArtifactBytes int64
 
 	// GCGrace is the minimum time a revision evicted from the keep-set

@@ -35,6 +35,7 @@ import (
 	jaasv1 "github.com/metio/jaas/api/v1"
 	"github.com/metio/jaas/internal/eval"
 	"github.com/metio/jaas/internal/sources"
+	"github.com/metio/jaas/internal/storage"
 )
 
 func testScheme(t *testing.T) *runtime.Scheme {
@@ -1174,6 +1175,44 @@ func TestReconcile_DeletionForgetsRateLimitBucket(t *testing.T) {
 }
 
 // --- Publisher integration --------------------------------------------------
+
+// pruneRecorder records the keep-set of the last Prune.
+type pruneRecorder struct {
+	storage.Backend
+	keep []string
+}
+
+func (s *pruneRecorder) Prune(ctx context.Context, namespace, name string, keepRevisions []string, grace time.Duration) error {
+	s.keep = slices.Clone(keepRevisions)
+	return s.Backend.Prune(ctx, namespace, name, keepRevisions, grace)
+}
+
+// The revision the reconciler puts into the keep-set is the one Publish stores
+// the artifact under. Publish adds its own revision when it is missing, so a
+// diverging one shows up as a second entry.
+func TestReconcile_KeepSetHoldsOnlyThePublishedRevision(t *testing.T) {
+	for _, output := range []string{jaasv1.OutputRendered, jaasv1.OutputSource} {
+		t.Run(output, func(t *testing.T) {
+			snip := sampleSnippet()
+			snip.Finalizers = []string{FinalizerName}
+			snip.Spec.Output = output
+			c := newPublisherClient(t, snip)
+			r := newReconciler(t, c)
+			r.Publisher = newTestPublisher(t, c)
+			store := &pruneRecorder{Backend: r.Publisher.Store}
+			r.Publisher.Store = store
+
+			key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
+			runReconcile(t, r, key)
+
+			got := refetch(t, c, key)
+			assertReady(t, got, metav1.ConditionTrue, ReasonSynced)
+			if want := []string{got.Status.Revision}; !slices.Equal(store.keep, want) {
+				t.Errorf("keep-set = %v, want %v", store.keep, want)
+			}
+		})
+	}
+}
 
 func TestReconcile_HappyPathWithPublisher_CreatesExternalArtifact(t *testing.T) {
 	snip := sampleSnippet()

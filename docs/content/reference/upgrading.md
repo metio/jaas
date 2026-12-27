@@ -21,7 +21,9 @@ and content.
 
 The revision of a rendered artifact now covers both files, so every such snippet
 publishes once under a new revision after the upgrade, and consumers reconcile
-once. Snippets with `spec.output: source` keep their revision.
+once. Snippets with `spec.output: source` keep their revision,
+except one whose `sourceRef` is a rendered artifact: it republishes the added
+`kustomization.yaml` too, so its revision also changes once.
 
 A Kustomization fails its build when the output is a bare top-level array of
 objects or is not a Kubernetes manifest, such as a Grafana dashboard model.
