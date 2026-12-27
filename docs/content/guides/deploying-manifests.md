@@ -178,7 +178,11 @@ kubectl run --rm -i --restart=Never --image=docker.io/curlimages/curl:8.10.1 fet
 # }
 ```
 
-`rendered.json` is the manifest set a Flux consumer applies to the cluster.
+`rendered.json` is the manifest set a Flux consumer applies to the cluster. The
+tarball also carries a `kustomization.yaml` that lists it, so a Flux
+`Kustomization` pointed at the artifact applies it. The output has to be one
+object or a v1 `List`, as here; a bare top-level array of objects fails the
+Kustomization's build.
 
 ## Handoff: roll the manifests out with StageSet
 

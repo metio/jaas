@@ -177,9 +177,10 @@ kubectl run --rm -i --restart=Never --image=docker.io/curlimages/curl:8.10.1 fet
 # }
 ```
 
-The tarball carries a single `rendered.json` because `spec.output` defaults to
-`rendered` (the evaluated JSON). Setting `spec.output: source` publishes the raw
-`.jsonnet` files instead, for consumers that re-evaluate themselves.
+The tarball carries `rendered.json` and a `kustomization.yaml` that lists it,
+because `spec.output` defaults to `rendered` (the evaluated JSON). Setting
+`spec.output: source` publishes the raw `.jsonnet` files instead, for consumers
+that re-evaluate themselves.
 
 ## Clean up
 

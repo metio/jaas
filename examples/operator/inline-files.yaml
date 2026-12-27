@@ -12,6 +12,8 @@
 #   apiVersion: kustomize.toolkit.fluxcd.io/v1
 #   kind: Kustomization
 #   spec:
+#     interval: 10m
+#     prune: true
 #     sourceRef:
 #       kind: ExternalArtifact
 #       name: hello-world

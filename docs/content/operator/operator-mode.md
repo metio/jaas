@@ -54,10 +54,11 @@ covered in [Jsonnet libraries](/rendering/jsonnet-libraries/).
 Each reconcile of a `JsonnetSnippet` evaluates the snippet and writes the result
 into a tar.gz, then upserts a Flux `ExternalArtifact` CR whose
 `status.artifact.url` points at the operator's storage HTTP server. In the
-default `rendered` output mode the archive holds a single `rendered.json` — the
-evaluated JSON. The published artifact's URL is also mirrored onto the snippet's
-own `status.artifactURL`, so `kubectl describe jsonnetsnippet` answers "where is
-my rendered output?" without a second lookup.
+default `rendered` output mode the archive holds `rendered.json` — the evaluated
+JSON — and a `kustomization.yaml` that lists it. The published
+artifact's URL is also mirrored onto the snippet's own `status.artifactURL`, so
+`kubectl describe jsonnetsnippet` answers "where is my rendered output?" without
+a second lookup.
 
 Any controller that understands Flux's `ExternalArtifact` reads the result by
 pointing a `sourceRef` at it:
@@ -69,6 +70,8 @@ metadata:
   name: consume-rendered
   namespace: default
 spec:
+  interval: 10m
+  prune: true
   sourceRef:
     kind: ExternalArtifact
     name: hello-world
@@ -80,8 +83,12 @@ Real consumers of the published artifact include:
   Grafana dashboards from the evaluated JSON.
 - [stageset-controller](https://stageset.projects.metio.wtf/) — drives a staged
   rollout of the rendered manifests.
-- Flux's own `kustomize-controller` and `helm-controller`, which apply the
-  rendered output as part of a GitOps pipeline.
+- Flux's own `kustomize-controller`, which applies the rendered output as part of
+  a GitOps pipeline.
+
+A `Kustomization` applies output that is one Kubernetes object or a v1 `List` of
+objects. A bare top-level array of objects, or JSON that is not a manifest, fails
+its build. An empty array (`[]`) applies nothing.
 
 ## A minimal snippet
 

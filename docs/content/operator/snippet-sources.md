@@ -138,10 +138,10 @@ Chaining works because the `ExternalArtifact` is a Flux source like any other.
 Snippet B sets `spec.sourceRef` with `kind: ExternalArtifact` and `name` pointing
 at the producing snippet — an `ExternalArtifact` is published under the producing
 `JsonnetSnippet`'s name. The operator fetches A's artifact tarball into B's file
-tree. In the default `rendered` output mode that tarball holds a single
+tree. In the default `rendered` output mode that tarball holds
 `rendered.json`, so snippet B sets `entryFile: rendered.json` to evaluate A's
-output. Because JSON is valid Jsonnet, B's entry file can extend the imported
-object directly:
+output. The `kustomization.yaml` next to it has no effect on B's render. Because
+JSON is valid Jsonnet, B's entry file can extend the imported object directly:
 
 ```yaml
 # Snippet A renders a shared config blob other snippets consume.

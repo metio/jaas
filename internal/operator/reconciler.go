@@ -7,8 +7,6 @@ package operator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -866,7 +864,7 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 	}
 
 	// Build the keep-set the Publisher's Prune will retain: the
-	// rendered content's revision (computed eagerly here so we can
+	// revision about to be published (computed eagerly here so we can
 	// merge it with prior history) plus the most-recent (history-1)
 	// entries from Status.History, as full "<algo>:<hex>" revisions — the
 	// form the Backend addresses tarballs by. Derive it from the gate's
@@ -874,7 +872,10 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 	// disk set agrees with the history markSynced writes from the same
 	// fresh apiserver state — otherwise a kept revision's tarball could be
 	// pruned out from under a downstream consumer.
-	renderedRev := sha256ContentHash(rendered)
+	renderedRev, err := artifactRevision(snip.Spec.Output, rendered, files)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	keepRevisions := buildKeepRevisions(renderedRev, latest.Status.History, latest.Spec.History)
 
 	pr, err := r.tracedPublish(ctx, tenant, snip, rendered, files, keepRevisions)
@@ -908,15 +909,6 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		return ctrl.Result{}, err
 	}
 	return r.markSynced(ctx, snip, rendered, pr.Revision, pr.URL, len(files), judgedGen)
-}
-
-// sha256ContentHash returns the "sha256:<hex>" revision string the
-// Publisher would produce for rendered. Lives here so reconcileSpec can
-// compute the keep-set ahead of the actual Publish without re-running
-// the gzip pipeline.
-func sha256ContentHash(rendered string) string {
-	sum := sha256.Sum256([]byte(rendered))
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // buildKeepRevisions assembles the keep-set that pairs with the publish
@@ -1057,8 +1049,11 @@ func (r *SnippetReconciler) publish(ctx context.Context, tenant client.Client, s
 		// No publisher wired (tests, eval-only mode) — derive a revision
 		// locally so status.revision still moves forward, but leave URL
 		// empty since there's no on-disk artifact to point at.
-		sum := sha256.Sum256([]byte(rendered))
-		return PublishResult{Revision: "sha256:" + hex.EncodeToString(sum[:])}, nil
+		revision, err := artifactRevision(snip.Spec.Output, rendered, sourceFiles)
+		if err != nil {
+			return PublishResult{}, err
+		}
+		return PublishResult{Revision: revision}, nil
 	}
 	return r.Publisher.Publish(ctx, tenant, snip, rendered, sourceFiles, keepRevisions)
 }

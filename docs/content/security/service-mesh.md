@@ -73,7 +73,6 @@ serviceMesh:
     from:
       - principals:
           - cluster.local/ns/flux-system/sa/kustomize-controller
-          - cluster.local/ns/flux-system/sa/helm-controller
   # Scope metrics scraping to the monitoring namespace.
   metrics:
     from:

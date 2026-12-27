@@ -75,7 +75,7 @@ CRs that set neither or both.
 | `externalVariables[*].name` | string | — | The `std.extVar("<name>")` key. Required. Minimum length 1, maximum 253. Must be unique across `spec.externalVariables`; the apiserver rejects a duplicate. |
 | `externalVariables[*].value` | string | `""` | The bound value, interpreted per `code`. |
 | `externalVariables[*].code` | bool | `false` | How `value` is interpreted. `false` binds it verbatim as a Jsonnet string (`jsonnet --ext-str`). `true` parses it as Jsonnet source and binds the result (`jsonnet --ext-code`), so `"3"` becomes the number 3 and `{ cpu: 2 }` an object. A code entry requires a non-empty `value`; source that does not parse fails the evaluation with `ReasonEvaluationFailed`. |
-| `output` | string | `rendered` | What bytes the published ExternalArtifact carries. `rendered`: the evaluated JSON (a single `rendered.json` in the tarball). `source`: the raw `.jsonnet`/`.libsonnet` files, for downstream consumers that re-evaluate themselves. |
+| `output` | string | `rendered` | What bytes the published ExternalArtifact carries. `rendered`: the evaluated JSON (`rendered.json` in the tarball, next to a `kustomization.yaml` that lists it). `source`: the raw `.jsonnet`/`.libsonnet` files, for downstream consumers that re-evaluate themselves. |
 | `suspend` | bool | `false` | When `true`, the operator skips the evaluation pipeline, leaves the existing ExternalArtifact in place, and reports `Ready=False` with reason `Suspended`. Setting back to `false` resumes reconciliation. Mirrors Flux's `spec.suspend` convention. |
 | `history` | int32 | `1` | Number of past revisions retained in storage. Minimum 1, maximum 50. Setting to N > 1 lets downstream consumers pin to an older revision via its sha256 for rollback or blue-green flows. The keep-set is tracked in `status.history`. |
 | `interval` | Duration | — (watch-only) | Period between successful reconciles regardless of watch events. Picks up state outside the watched graph (environment drift, OCI library refreshes, etc.). Bounded at admission to between `30s` and `24h`. Failed reconciles use controller-runtime's exponential backoff; `interval` governs only the steady-state cadence. |
@@ -95,7 +95,7 @@ producer chooses to emit.
 |---|---|---|
 | `observedGeneration` | int64 | `.metadata.generation` of the spec the controller last reconciled. Lets clients distinguish stale status from up-to-date. |
 | `conditions` | []Condition | Standard apimachinery conditions. The `Ready` condition summarises whether the most recent reconcile succeeded; `reason` and `message` carry per-stage failure detail. See Ready condition reasons below. |
-| `revision` | string | `sha256:<hex>` content hash of the last successfully reconciled source. Empty until the first successful reconcile. |
+| `revision` | string | `sha256:<hex>` content hash of the last published artifact. Empty until the first successful reconcile. |
 | `artifactURL` | string | HTTP URL of the last successfully published artifact tarball. Preserved across subsequent failures so the last-known-good URL stays observable. Empty until the first successful publish. |
 | `lastSyncTime` | Time | Timestamp of the most recent successful reconcile. |
 | `lastHandledReconcileAt` | string | Value of the `reconcile.fluxcd.io/requestedAt` annotation the controller most recently acted on. After a manual re-trigger (see [Triggering a reconcile](#triggering-a-reconcile)) completes, the controller copies the requested token here, so tooling can poll status to confirm the request was handled. |

@@ -7,8 +7,6 @@ package operator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -323,14 +321,12 @@ func TestReconcile_HappyPath_SetsReadyTrueAndRevision(t *testing.T) {
 	if !strings.HasPrefix(got.Status.Revision, "sha256:") {
 		t.Errorf("Revision = %q, want it to start with 'sha256:'", got.Status.Revision)
 	}
-	// The body of the snippet — {ok: true} — renders to a 14-byte payload.
-	// Recompute the expected digest from the actual eval here so the test
-	// stays robust to formatting changes.
-	want := "sha256:" + hex.EncodeToString(func() []byte {
-		// Re-run with the same input to derive the digest.
-		s := sha256.Sum256([]byte("{\n   \"ok\": true\n}\n"))
-		return s[:]
-	}())
+	// {ok: true} renders to this payload; the revision covers it together
+	// with the kustomization shipped next to it.
+	want := memberRevision(map[string]string{
+		"rendered.json":      "{\n   \"ok\": true\n}\n",
+		"kustomization.yaml": renderedKustomization,
+	})
 	if got.Status.Revision != want {
 		t.Errorf("Revision = %q, want %q", got.Status.Revision, want)
 	}
