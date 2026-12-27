@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -296,17 +297,18 @@ func runWithBuilder(ctx context.Context, cfg Config, restCfg *rest.Config, build
 		slog.Int("extVarCount", len(cfg.ExtVars)))
 
 	// Diagnose an un-syncable watch out of band: if a watched CRD is missing or
-	// the ClusterRole can't list/watch it, log one actionable line per resource
-	// until the prerequisite appears. The manager retries the informer meanwhile
-	// (cacheSyncTimeout), so this never gates startup — it only explains the wait,
-	// turning raw reflector "forbidden" spam into a clear cause.
+	// the operator ServiceAccount can't list/watch it where the informers run —
+	// cluster-wide, or in each --watch-namespaces entry — log one actionable line
+	// per gap until the prerequisite appears. The manager retries the informer
+	// meanwhile (cacheSyncTimeout), so this never gates startup — it only explains
+	// the wait, turning raw reflector "forbidden" spam into a clear cause.
 	//
 	// The check is scoped to this manager rather than to the process: Supervise
 	// may build many of them, and a checker that outlived its manager would
 	// accumulate goroutines all logging the same thing.
 	preflightCtx, cancelPreflight := context.WithCancel(ctx)
 	defer cancelPreflight()
-	startupPreflight(preflightCtx, restCfg, logger)
+	startupPreflight(preflightCtx, restCfg, cfg.WatchNamespaces, logger)
 
 	// OnReady (the pod's readiness flip) is wired by the builder as a
 	// non-leader-election runnable, so it fires after cache sync on every
@@ -314,33 +316,43 @@ func runWithBuilder(ctx context.Context, cfg Config, restCfg *rest.Config, build
 	return mgr.Start(ctx)
 }
 
-// startupPreflight launches the watch-prerequisite logger. It builds its own
-// discovery-backed RESTMapper and authorization client (the manager's are not
-// reachable through the runner seam) and returns immediately; the check loops in
-// a goroutine until every watched CRD is installed and permitted or ctx ends.
-func startupPreflight(ctx context.Context, restCfg *rest.Config, logger *slog.Logger) {
+// startupPreflight launches the watch-prerequisite logger, reviewing access in
+// namespaces or cluster-wide when there are none. It returns immediately; the
+// check loops in a goroutine until every watched CRD is installed and permitted
+// or ctx ends.
+func startupPreflight(ctx context.Context, restCfg *rest.Config, namespaces []string, logger *slog.Logger) {
 	// A config with no apiserver host is a unit test's empty rest.Config, not a
 	// real cluster; skip the check rather than spin a goroutine that can never
 	// reach discovery. In-cluster and kubeconfig-derived configs always set Host.
 	if restCfg.Host == "" {
 		return
 	}
+	checker, err := newPreflightChecker(restCfg, namespaces, logger)
+	if err != nil {
+		logger.Error("startup preflight disabled", slog.Any("error", err))
+		return
+	}
+	go checker.LogUntilReady(ctx, watchedResources(), 30*time.Second)
+}
+
+// newPreflightChecker builds the checker on its own discovery-backed RESTMapper
+// and authorization client, since the manager's are not reachable through the
+// runner seam. It contacts no server.
+func newPreflightChecker(restCfg *rest.Config, namespaces []string, logger *slog.Logger) (*startupcheck.Checker, error) {
 	dc, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
-		logger.Error("startup preflight disabled: cannot build discovery client", slog.Any("error", err))
-		return
+		return nil, fmt.Errorf("build discovery client: %w", err)
 	}
 	authz, err := authorizationv1client.NewForConfig(restCfg)
 	if err != nil {
-		logger.Error("startup preflight disabled: cannot build authorization client", slog.Any("error", err))
-		return
+		return nil, fmt.Errorf("build authorization client: %w", err)
 	}
-	checker := &startupcheck.Checker{
-		Mapper: restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(dc)),
-		Review: authz.SelfSubjectAccessReviews(),
-		Logger: logger,
-	}
-	go checker.LogUntilReady(ctx, watchedResources(), 30*time.Second)
+	return &startupcheck.Checker{
+		Mapper:     restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(dc)),
+		Review:     authz.SelfSubjectAccessReviews(),
+		Logger:     logger,
+		Namespaces: slices.Clone(namespaces),
+	}, nil
 }
 
 // watchedResources are the CRDs the operator keeps informers on. A missing or

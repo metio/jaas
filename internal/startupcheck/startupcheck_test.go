@@ -6,14 +6,17 @@
 package startupcheck
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -236,4 +239,113 @@ func TestCheck_ClusterWideUnchanged(t *testing.T) {
 		t.Errorf("want no problems, got %v", problems)
 	}
 	reviewer.assertReviews(t, 2, "")
+}
+
+// TestCheck_ScopedReviewError proves that a failing access review names the
+// namespace it was sent for.
+func TestCheck_ScopedReviewError(t *testing.T) {
+	c := &Checker{
+		Mapper:     mapperWith(snippetGVK),
+		Review:     fakeReviewer{err: errors.New("boom")},
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a"},
+	}
+	assertOneProblem(t, c.Check(context.Background(), []Target{target()}), "tenant-a",
+		"cannot check RBAC (list) in namespace tenant-a: boom")
+}
+
+// TestCheck_ScopedAuthorizationAPIAbsent proves that a cluster without the
+// authorization API is not asked again for the remaining namespaces.
+func TestCheck_ScopedAuthorizationAPIAbsent(t *testing.T) {
+	reviewer := &nsReviewer{err: apierrors.NewNotFound(
+		schema.GroupResource{Group: "authorization.k8s.io", Resource: "selfsubjectaccessreviews"}, "")}
+	c := &Checker{
+		Mapper:     mapperWith(snippetGVK),
+		Review:     reviewer,
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a", "tenant-b"},
+	}
+	if problems := c.Check(context.Background(), []Target{target()}); len(problems) != 0 {
+		t.Errorf("want no problems, got %v", problems)
+	}
+	reviewer.assertReviews(t, 1, "tenant-a")
+}
+
+// TestCheck_ScopedDuplicateNamespaces proves that a namespace listed twice is
+// reported once and an empty entry does not widen the review to the cluster.
+func TestCheck_ScopedDuplicateNamespaces(t *testing.T) {
+	reviewer := &nsReviewer{}
+	c := &Checker{
+		Mapper:     mapperWith(snippetGVK),
+		Review:     reviewer,
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a", "tenant-a", ""},
+	}
+	assertOneProblem(t, c.Check(context.Background(), []Target{target()}), "tenant-a",
+		"operator ServiceAccount may not list it in namespace tenant-a — grant list+watch through a RoleBinding in tenant-a")
+	reviewer.assertReviews(t, 1, "tenant-a")
+}
+
+// TestCheck_ScopedMissingCRD proves that a missing CRD, which is cluster-scoped,
+// is reported once however many namespaces are watched.
+func TestCheck_ScopedMissingCRD(t *testing.T) {
+	reviewer := &nsReviewer{}
+	c := &Checker{
+		Mapper:     mapperWith(),
+		Review:     reviewer,
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a", "tenant-b"},
+	}
+	assertOneProblem(t, c.Check(context.Background(), []Target{target()}), "", "CRD is not installed")
+	reviewer.assertReviews(t, 0, "")
+}
+
+// cancellingReviewer denies every review and cancels the caller's context, so
+// LogUntilReady returns after a single pass.
+type cancellingReviewer struct {
+	cancel context.CancelFunc
+}
+
+func (r cancellingReviewer) Create(_ context.Context, sar *authorizationv1.SelfSubjectAccessReview, _ metav1.CreateOptions) (*authorizationv1.SelfSubjectAccessReview, error) {
+	r.cancel()
+	return sar, nil
+}
+
+// TestLogUntilReady_WarnNamesNamespace proves that the warning carries the
+// namespace of a scoped review and no namespace key for a cluster-wide one.
+func TestLogUntilReady_WarnNamesNamespace(t *testing.T) {
+	tests := []struct {
+		name       string
+		namespaces []string
+		wantKey    bool
+	}{
+		{name: "scoped", namespaces: []string{"tenant-b"}, wantKey: true},
+		{name: "cluster-wide"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var logs bytes.Buffer
+			c := &Checker{
+				Mapper:     mapperWith(snippetGVK),
+				Review:     cancellingReviewer{cancel: cancel},
+				Logger:     slog.New(slog.NewTextHandler(&logs, nil)),
+				Namespaces: tt.namespaces,
+			}
+			c.LogUntilReady(ctx, []Target{target()}, time.Hour)
+
+			out := logs.String()
+			if !strings.Contains(out, "level=WARN") {
+				t.Fatalf("want a warning, got %q", out)
+			}
+			key := "namespace="
+			if tt.wantKey {
+				key = "namespace=tenant-b"
+			}
+			if got := strings.Contains(out, key); got != tt.wantKey {
+				t.Errorf("log contains %q = %v, want %v: %q", key, got, tt.wantKey, out)
+			}
+		})
+	}
 }
