@@ -35,7 +35,10 @@ type Target struct {
 // Problem is an unmet watch prerequisite.
 type Problem struct {
 	Target Target
-	Reason string
+	// Namespace is where access was reviewed; empty for a cluster-wide review or
+	// a missing CRD.
+	Namespace string
+	Reason    string
 }
 
 // AccessReviewer creates SelfSubjectAccessReviews — satisfied by
@@ -49,6 +52,10 @@ type Checker struct {
 	Mapper apimeta.RESTMapper
 	Review AccessReviewer
 	Logger *slog.Logger
+	// Namespaces are the namespaces the operator's informers are scoped to; empty
+	// means cluster-wide. Access is reviewed in each, since a RoleBinding there
+	// grants what a scoped informer needs.
+	Namespaces []string
 }
 
 // verbs the operator needs on each watched resource to run its informer.

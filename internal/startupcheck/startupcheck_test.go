@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -134,4 +135,105 @@ func TestLogUntilReady_StopsOnContextCancel(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("LogUntilReady did not stop on context cancel")
 	}
+}
+
+func libraryTarget() Target {
+	return Target{
+		GVK:      schema.GroupVersionKind{Group: "jaas.metio.wtf", Version: "v1", Kind: "JsonnetLibrary"},
+		Group:    "jaas.metio.wtf",
+		Resource: "jsonnetlibraries",
+	}
+}
+
+// nsReviewer records every review and permits it only in an allowed namespace,
+// where the empty string stands for a cluster-wide review. A non-nil err is
+// returned instead of a verdict.
+type nsReviewer struct {
+	allow map[string]bool
+	err   error
+
+	mu      sync.Mutex
+	reviews []authorizationv1.ResourceAttributes
+}
+
+func (r *nsReviewer) Create(_ context.Context, sar *authorizationv1.SelfSubjectAccessReview, _ metav1.CreateOptions) (*authorizationv1.SelfSubjectAccessReview, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reviews = append(r.reviews, *sar.Spec.ResourceAttributes)
+	if r.err != nil {
+		return nil, r.err
+	}
+	sar.Status.Allowed = r.allow[sar.Spec.ResourceAttributes.Namespace]
+	return sar, nil
+}
+
+// assertReviews checks that exactly want reviews were sent, all in namespace ns.
+func (r *nsReviewer) assertReviews(t *testing.T, want int, ns string) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.reviews) != want {
+		t.Errorf("got %d reviews, want %d: %v", len(r.reviews), want, r.reviews)
+	}
+	for _, review := range r.reviews {
+		if review.Namespace != ns {
+			t.Errorf("%s %s reviewed in namespace %q, want %q", review.Verb, review.Resource, review.Namespace, ns)
+		}
+	}
+}
+
+// assertOneProblem checks that problems holds exactly one entry with the given
+// namespace and reason.
+func assertOneProblem(t *testing.T, problems []Problem, ns, reason string) {
+	t.Helper()
+	if len(problems) != 1 {
+		t.Fatalf("want 1 problem, got %d: %v", len(problems), problems)
+	}
+	if problems[0].Namespace != ns {
+		t.Errorf("namespace = %q, want %q", problems[0].Namespace, ns)
+	}
+	if problems[0].Reason != reason {
+		t.Errorf("reason = %q, want %q", problems[0].Reason, reason)
+	}
+}
+
+// TestCheck_ScopedNamespacePermitted proves that access granted only inside the
+// watched namespace satisfies the check.
+func TestCheck_ScopedNamespacePermitted(t *testing.T) {
+	library := libraryTarget()
+	reviewer := &nsReviewer{allow: map[string]bool{"tenant-a": true}}
+	c := &Checker{
+		Mapper:     mapperWith(snippetGVK, library.GVK),
+		Review:     reviewer,
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a"},
+	}
+	if problems := c.Check(context.Background(), []Target{target(), library}); len(problems) != 0 {
+		t.Errorf("want no problems, got %v", problems)
+	}
+	reviewer.assertReviews(t, 4, "tenant-a")
+}
+
+// TestCheck_ScopedNamespaceMixed proves that only the namespace lacking access
+// is reported, with the RoleBinding that would fix it.
+func TestCheck_ScopedNamespaceMixed(t *testing.T) {
+	c := &Checker{
+		Mapper:     mapperWith(snippetGVK),
+		Review:     &nsReviewer{allow: map[string]bool{"tenant-a": true}},
+		Logger:     slog.Default(),
+		Namespaces: []string{"tenant-a", "tenant-b"},
+	}
+	assertOneProblem(t, c.Check(context.Background(), []Target{target()}), "tenant-b",
+		"operator ServiceAccount may not list it in namespace tenant-b — grant list+watch through a RoleBinding in tenant-b")
+}
+
+// TestCheck_ClusterWideUnchanged proves that an unscoped checker reviews access
+// cluster-wide.
+func TestCheck_ClusterWideUnchanged(t *testing.T) {
+	reviewer := &nsReviewer{allow: map[string]bool{"": true}}
+	c := &Checker{Mapper: mapperWith(snippetGVK), Review: reviewer, Logger: slog.Default()}
+	if problems := c.Check(context.Background(), []Target{target()}); len(problems) != 0 {
+		t.Errorf("want no problems, got %v", problems)
+	}
+	reviewer.assertReviews(t, 2, "")
 }
