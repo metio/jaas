@@ -3118,3 +3118,84 @@ func TestErrorResponse_SuccessPath_ContentTypeUnchanged(t *testing.T) {
 		t.Errorf("Content-Type = %q, want %q", got, want)
 	}
 }
+
+// The route is registered on a real ServeMux and fetched with a
+// redirect-following client, because ServeMux cleans the request path before
+// the handler sees it.
+func TestJsonnetHandler_ServesSnippetAtCleanedPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	abs := filepath.Join(dir, "abs.jsonnet")
+	for name, source := range map[string]string{
+		"abs.jsonnet": `{ from: "abs" }`,
+		"rel.jsonnet": `{ from: "rel" }`,
+		"x.jsonnet":   `{ from: "x" }`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	absURL := filepath.ToSlash(abs)
+	if !strings.HasPrefix(absURL, "/") {
+		absURL = "/" + absURL
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(fmt.Sprintf("/%s/{snippet...}", "jsonnet"), JsonnetHandler(Config{
+		Snippets: []string{abs, "./rel.jsonnet", "x.jsonnet"},
+	}))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	tests := map[string]struct {
+		path       string
+		wantStatus int
+		wantFrom   string
+		wantCode   string
+	}{
+		"absolute path": {
+			path: "/jsonnet" + absURL, wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"absolute path after the endpoint's slash": {
+			path: "/jsonnet/" + absURL, wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"absolute path with an escaped leading slash": {
+			path: "/jsonnet/%2F" + strings.TrimPrefix(absURL, "/"), wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"dot-relative path as configured": {
+			path: "/jsonnet/./rel.jsonnet", wantStatus: http.StatusOK, wantFrom: "rel",
+		},
+		"dot-relative path cleaned": {
+			path: "/jsonnet/rel.jsonnet", wantStatus: http.StatusOK, wantFrom: "rel",
+		},
+		"escaped parent segments are not cleaned": {
+			path: "/jsonnet/a/%2E%2E/x.jsonnet", wantStatus: http.StatusNotFound, wantCode: ErrCodeSnippetNotFound,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(server.URL + tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("GET %s: status = %d, want %d; body: %s", tt.path, resp.StatusCode, tt.wantStatus, body)
+			}
+			var got struct {
+				From string `json:"from"`
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatalf("GET %s: body is not JSON: %v; body: %s", tt.path, err, body)
+			}
+			if got.From != tt.wantFrom || got.Code != tt.wantCode {
+				t.Errorf("GET %s: from = %q, code = %q; want %q, %q", tt.path, got.From, got.Code, tt.wantFrom, tt.wantCode)
+			}
+		})
+	}
+}
