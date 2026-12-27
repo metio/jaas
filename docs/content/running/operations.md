@@ -62,12 +62,13 @@ Full storage backend configuration is in [Storage and HA](/operator/storage-and-
 
 ### GC grace window (`--artifact-gc-grace`, default `5m`)
 
-When a snippet is re-rendered, the superseded revision drops out of the keep-set
-but remains fetchable for `--artifact-gc-grace` after supersession. This closes
-the pin→fetch race in which a Flux consumer reads `status.artifact.url` a moment
-before the operator GC-prunes the old tarball. The window survives operator
-restarts — supersession time is derived from on-disk storage metadata, not from
-in-memory state.
+A revision that drops out of the keep-set, for example because the snippet was
+re-rendered or `spec.history` was lowered, remains fetchable for
+`--artifact-gc-grace` from that moment. This closes the pin→fetch race in which a
+Flux consumer reads `status.artifact.url` a moment before the operator GC-prunes
+the old tarball. The window survives operator restarts: its start is the timestamp
+of an empty `sha256-<hex>.tar.gz.evicted` marker stored next to the tarball, on
+disk or in the bucket.
 
 Set `0` to restore eager pruning (one revision at a time, matching stock Flux
 source-controller semantics). Tune lower when storage capacity is tight and all
