@@ -137,10 +137,13 @@ for rollback or blue-green cutover, instead of always tracking the newest render
 Two flags shape how superseded revisions age out:
 
 - `--artifact-gc-grace` (default `5m`) retains a revision for a short window after
-  it leaves the keep-set. This closes the pin→fetch race in which a Flux consumer
-  reads `status.artifact` a moment before the operator garbage-collects the
-  revision that consumer pinned. Set it to `0` to disable the grace and restore
-  eager pruning. The grace applies only to superseded revisions; snippet teardown
+  it leaves the keep-set, whether a newer render, a lowered `spec.history`, or a
+  revert to an earlier revision displaced it. The operator records the moment in
+  an empty `sha256-<hex>.tar.gz.evicted` marker next to the tarball and removes
+  both once the window has elapsed. This closes the pin→fetch race in which a
+  Flux consumer reads `status.artifact` a moment before the operator
+  garbage-collects the revision that consumer pinned. Set it to `0` to disable
+  the grace and restore eager pruning. The grace applies only to superseded revisions; snippet teardown
   (the deletion path) prunes immediately regardless of this flag.
 - `--max-artifact-bytes` (default `0`, disabled) caps the rendered artifact size in
   bytes. A snippet whose render exceeds the cap fails with `ReasonArtifactTooLarge`
