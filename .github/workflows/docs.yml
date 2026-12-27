@@ -22,6 +22,7 @@ on:
       - hack/flatten-schema.jq
       - hack/joi-images.jq
       - hack/gen-docs-data.sh
+      - hack/fetch.sh
   pull_request:
     paths:
       - .github/workflows/docs.yml
@@ -32,6 +33,7 @@ on:
       - hack/flatten-schema.jq
       - hack/joi-images.jq
       - hack/gen-docs-data.sh
+      - hack/fetch.sh
 permissions:
   contents: read
 jobs:
