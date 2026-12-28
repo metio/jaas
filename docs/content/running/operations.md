@@ -21,8 +21,9 @@ dropping in-flight requests:
 3. After the delay, the operator is told to stop, so it releases the
    leader-election lease while the servers drain. The servers finish their
    in-flight requests within a 30-second window. Open
-   [MCP](/integrations/mcp-server/) streams and the tool calls still running
-   end at this point instead of holding that window open.
+   [MCP](/integrations/mcp-server/) streams end at this point instead of holding
+   that window open; tool calls still running finish within it like any other
+   request.
 
 The distroless runtime image has no `sleep` binary, so the drain delay is
 implemented in the binary rather than via a `preStop` hook. A second

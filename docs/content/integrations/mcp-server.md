@@ -119,8 +119,8 @@ kubectl --namespace jaas-system port-forward deploy/jaas 8084:8084
 ```
 
 When the pod shuts down, its open streams close and the tool calls still running
-are cancelled. A session lives in the pod that created it, so the client
-initializes a new session against another replica.
+have up to 30 seconds to return their result. A session lives in the pod that
+created it, so the client initializes a new session against another replica.
 
 The in-cluster server adds these read tools:
 
