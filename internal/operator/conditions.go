@@ -11,9 +11,8 @@ import fluxmeta "github.com/fluxcd/pkg/apis/meta"
 // callers and runbooks key off these values; renaming them is a breaking
 // change.
 const (
-	// ReasonPending marks a snippet that has been observed but not yet
-	// reconciled — primarily transient, between watch event and first
-	// completed reconcile pass.
+	// ReasonPending is set on Ready=Unknown when the operator first observes
+	// a snippet, before its first reconcile writes a verdict.
 	ReasonPending = "Pending"
 
 	// ReasonSynced is set on Ready=True when the most recent reconcile
@@ -43,6 +42,12 @@ const (
 	// ReasonServiceAccountMissing fires when neither spec.serviceAccountName
 	// nor --default-service-account is set.
 	ReasonServiceAccountMissing = "ServiceAccountMissing"
+
+	// ReasonServiceAccountNotFound fires when the configured ServiceAccount
+	// (spec.serviceAccountName or --default-service-account) does not exist in
+	// the snippet's namespace, so no token can be minted for it. Distinct from
+	// ReasonServiceAccountMissing, which means none is configured at all.
+	ReasonServiceAccountNotFound = "ServiceAccountNotFound"
 
 	// ReasonEvaluationFailed wraps any go-jsonnet diagnostic surfaced from
 	// the eval package — syntax error, runtime error, etc.
@@ -119,6 +124,7 @@ var AllReasons = []string{
 	ReasonCrossNamespaceRefRejected,
 	ReasonExternalVariableConflict,
 	ReasonServiceAccountMissing,
+	ReasonServiceAccountNotFound,
 	ReasonEvaluationFailed,
 	ReasonEvaluationTimeout,
 	ReasonSourceRefNotYetSupported,

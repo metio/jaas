@@ -56,12 +56,16 @@ probes. It binds `127.0.0.1:8081` by default (`--management-listen-address`,
 | `/start` | Startup. Consults health state; `200` once started, otherwise `503` + JSON.  |
 | `/ready` | Readiness. Consults health state; `200` when ready, otherwise `503` + JSON.  |
 
-A not-ready probe returns a JSON body naming the state:
+A failing probe returns a JSON body naming the state:
 
 ```shell
 curl -i http://127.0.0.1:8081/ready
 # HTTP/1.1 503 Service Unavailable
-# {"status":"not ready"}
+# {"status":"not_ready"}
+
+curl -i http://127.0.0.1:8081/start
+# HTTP/1.1 503 Service Unavailable
+# {"status":"not_started"}
 ```
 
 ## Error contract

@@ -70,9 +70,8 @@ func TestS3Prune_EmptyComponentsAndNoOps(t *testing.T) {
 // TestS3Prune_GracePastWindowRemovesWithInjectedClock drives Prune's
 // grace-window arithmetic through an injected clock and a non-zero grace,
 // exercising both (*S3Backend).clock's injected branch and the live
-// RemoveObject path. The fake's ListObjects carries no LastModified, so the
-// candidate mtime is the zero instant — well past any finite grace, making
-// the non-kept revision a victim while the keep-set member survives.
+// RemoveObject path under a configured key prefix: the evicted revision goes
+// once its window has elapsed while the keep-set member survives.
 func TestS3Prune_GracePastWindowRemovesWithInjectedClock(t *testing.T) {
 	b, fake, _ := newTestS3Backend(t, "tenants/jaas")
 	ctx := context.Background()
@@ -81,9 +80,13 @@ func TestS3Prune_GracePastWindowRemovesWithInjectedClock(t *testing.T) {
 			t.Fatalf("Put %s: %v", rev, err)
 		}
 	}
-	b.now = func() time.Time { return time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC) }
-	if err := b.Prune(ctx, "ns", "snip", []string{"r2"}, time.Hour); err != nil {
-		t.Fatalf("Prune past grace: %v", err)
+	evicted := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+	fake.now = func() time.Time { return evicted }
+	for _, at := range []time.Time{evicted, evicted.Add(time.Hour)} {
+		b.now = func() time.Time { return at }
+		if err := b.Prune(ctx, "ns", "snip", []string{"r2"}, time.Hour); err != nil {
+			t.Fatalf("Prune at %v: %v", at, err)
+		}
 	}
 	fake.mu.Lock()
 	_, stillThere := fake.objects["tenants/jaas/ns/snip/r1.tar.gz"]

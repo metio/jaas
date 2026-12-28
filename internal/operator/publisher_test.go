@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -795,6 +797,115 @@ func TestExternalArtifactGVK_Exported(t *testing.T) {
 	}
 	if gvk.Kind != "ExternalArtifact" {
 		t.Errorf("Kind = %q, want ExternalArtifact", gvk.Kind)
+	}
+}
+
+// A revision is a function of every member's path and content, because the
+// storage backends skip the write for a revision they already hold.
+func TestArtifactRevision_CoversEveryMember(t *testing.T) {
+	source := map[string]string{"main.jsonnet": "{ ok: true }", "lib/util.libsonnet": "{}"}
+	p := newTestPublisher(t, nil)
+	for _, output := range []string{"", jaasv1.OutputRendered, jaasv1.OutputSource} {
+		t.Run("output="+output, func(t *testing.T) {
+			snip := sampleSnippet()
+			snip.Spec.Output = output
+			entries, published, err := p.buildEntries(snip, `{"ok":true}`, source)
+			if err != nil {
+				t.Fatalf("buildEntries: %v", err)
+			}
+			revision, err := artifactRevision(output, `{"ok":true}`, source)
+			if err != nil {
+				t.Fatalf("artifactRevision: %v", err)
+			}
+			if revision != published {
+				t.Errorf("artifactRevision = %q, buildEntries published %q", revision, published)
+			}
+
+			for _, changed := range entries {
+				members := map[string]string{}
+				for _, e := range entries {
+					members[e.Path] = string(e.Content)
+				}
+				if got := memberRevision(members); got != revision {
+					t.Fatalf("revision over the entries = %q, want %q", got, revision)
+				}
+				content := members[changed.Path]
+				members[changed.Path] = content + "\n"
+				if memberRevision(members) == revision {
+					t.Errorf("changing the content of %s keeps the revision", changed.Path)
+				}
+				delete(members, changed.Path)
+				if memberRevision(members) == revision {
+					t.Errorf("removing %s keeps the revision", changed.Path)
+				}
+				members["renamed-"+changed.Path] = content
+				if memberRevision(members) == revision {
+					t.Errorf("renaming %s keeps the revision", changed.Path)
+				}
+			}
+		})
+	}
+
+	t.Run("source revisions are wire-stable", func(t *testing.T) {
+		// A different value republishes every source-mode snippet.
+		const want = "sha256:431ffabc376c9b68be1246d7703f784d63a7fa4ae7f9388fc2d0ae401af66eb0"
+		got, err := artifactRevision(jaasv1.OutputSource, "", source)
+		if err != nil {
+			t.Fatalf("artifactRevision: %v", err)
+		}
+		if got != want {
+			t.Errorf("source revision = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("unknown output", func(t *testing.T) {
+		if _, err := artifactRevision("bogus", "", source); err == nil {
+			t.Error("artifactRevision accepted an unknown output mode")
+		}
+	})
+}
+
+// Storage that already holds a tarball with only rendered.json, stored under
+// the hash of the render alone, must not keep the kustomization from shipping,
+// and the recorded digest must be that of the bytes consumers fetch.
+func TestPublish_RepublishAfterMemberSetChange_ShipsNewMember(t *testing.T) {
+	c := newPublisherClient(t)
+	p := newTestPublisher(t, c)
+	store := p.Store.(*storage.Store)
+	snip := sampleSnippet()
+	rendered := `{"ok":true}`
+
+	sum := sha256.Sum256([]byte(rendered))
+	oldRevision := "sha256:" + hex.EncodeToString(sum[:])
+	if _, err := store.Put(context.Background(), snip.Namespace, snip.Name, oldRevision,
+		[]storage.FileEntry{{Path: renderedEntryName, Content: []byte(rendered)}}); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+
+	res, err := p.Publish(context.Background(), c, snip, rendered, nil, []string{oldRevision})
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if res.Revision == oldRevision {
+		t.Fatalf("Publish reused revision %q for a different member set", oldRevision)
+	}
+
+	artifact, _, err := unstructured.NestedMap(fetchExternalArtifact(t, c, snip.Name, snip.Namespace).Object, "status", "artifact")
+	if err != nil {
+		t.Fatalf("status.artifact: %v", err)
+	}
+	path, _ := artifact["path"].(string)
+	members := readTarballAt(t, store, path)
+	if len(members) != 2 || members[renderedEntryName] != rendered || members[kustomizationEntryName] != renderedKustomization {
+		t.Errorf("tarball members = %v, want rendered.json and kustomization.yaml", members)
+	}
+	stored, err := os.ReadFile(filepath.Join(store.RootPath(), path))
+	if err != nil {
+		t.Fatalf("read tarball: %v", err)
+	}
+	digest := sha256.Sum256(stored)
+	if want := "sha256:" + hex.EncodeToString(digest[:]); artifact["digest"] != want {
+		t.Errorf("status.artifact.digest = %v, want %q over the stored bytes", artifact["digest"], want)
 	}
 }
 

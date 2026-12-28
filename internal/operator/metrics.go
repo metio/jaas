@@ -201,7 +201,7 @@ func RecordWebhookCertRenewalFailure() {
 var tenantTokenMintFailuresTotal = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "jaas_tenant_token_mint_failures_total",
-		Help: "TokenRequest mints that returned an error. Sustained non-zero values on a (namespace, serviceAccount) pair indicate revoked `serviceaccounts/token: create` on that SA or its namespace was deleted out from under live snippets.",
+		Help: "TokenRequest mints that returned an error. Sustained non-zero values on a (namespace, serviceAccount) pair indicate that the ServiceAccount does not exist, that `serviceaccounts/token: create` on it was revoked, or that its namespace was deleted out from under live snippets.",
 	},
 	[]string{"namespace", "serviceAccount"},
 )

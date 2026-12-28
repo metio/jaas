@@ -441,6 +441,51 @@ func TestRun_EnableWebhookWithoutFluxIntegrationFailsWithExit2(t *testing.T) {
 	}
 }
 
+// webhookFlagMisuseArgs is an operator-mode command line whose kubeconfig does
+// not exist: a run that gets as far as loading it exits 1, so exit 2 proves the
+// flag check came first.
+func webhookFlagMisuseArgs(t *testing.T, extra ...string) []string {
+	t.Helper()
+	return append([]string{
+		"--enable-flux-integration",
+		"--enable-webhook",
+		"--webhook-cert-mode=self-signed",
+		"--kubeconfig=" + filepath.Join(t.TempDir(), "missing"),
+		"--storage-path=" + t.TempDir(),
+		"--storage-base-url=http://example.test/a",
+		"--metrics-bind-address=0",
+	}, extra...)
+}
+
+func TestRun_SelfSignedWithoutVWCName_ExitsTwoBeforeKubeconfig(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	sigs := make(chan os.Signal, 1)
+	withRestoredSlogDefault(t)
+	code := run(webhookFlagMisuseArgs(t), nil, &stdout, &stderr, sigs)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "--webhook-validating-config-name") {
+		t.Errorf("stderr = %q, want it to name --webhook-validating-config-name", stderr.String())
+	}
+}
+
+func TestRun_ShortWebhookCertValidity_ExitsTwoBeforeKubeconfig(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	sigs := make(chan os.Signal, 1)
+	withRestoredSlogDefault(t)
+	code := run(webhookFlagMisuseArgs(t,
+		"--webhook-validating-config-name=v",
+		"--webhook-cert-validity=30s",
+	), nil, &stdout, &stderr, sigs)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "--webhook-cert-validity") {
+		t.Errorf("stderr = %q, want it to name --webhook-cert-validity", stderr.String())
+	}
+}
+
 func withRestoredSlogDefault(t *testing.T) {
 	t.Helper()
 	prev := slog.Default()
@@ -669,6 +714,111 @@ func TestOCILibrariesFromPaths_MissingDirsAreSkipped(t *testing.T) {
 	got := ociLibrariesFromPaths([]string{"/does/not/exist"})
 	if len(got) != 0 {
 		t.Errorf("got %v, want empty", got)
+	}
+}
+
+// A jsonnet-bundler vendor tree carries legacy alias links such as
+// `grafonnet -> github.com/grafana/grafonnet/gen/grafonnet-latest`. go-jsonnet's
+// FileImporter follows them on the HTTP and stdio paths, so the operator's scan
+// must load the linked directory under the link's name and know it as an alias.
+func TestOCILibrariesFromPaths_FollowsInRootSymlinkedAliasDir(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "github.com", "x", "lib")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "main.libsonnet"), []byte(`{ linked: true }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("github.com", "x", "lib"), filepath.Join(root, "grafonnet")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ociLibrariesFromPaths([]string{root})
+	lib, ok := got["grafonnet"]
+	if !ok {
+		t.Fatalf("symlinked alias grafonnet missing; got %v", got)
+	}
+	if lib.Files["main.libsonnet"] != `{ linked: true }` {
+		t.Errorf("grafonnet/main.libsonnet = %q, want the link target's content", lib.Files["main.libsonnet"])
+	}
+	if !slices.Contains(ociLibraryAliasesFromPaths([]string{root}), "grafonnet") {
+		t.Error("symlinked alias grafonnet missing from the known alias set")
+	}
+}
+
+// A file link inside a library may point anywhere within the --library-path
+// root, which is how vendor trees share files between packages.
+func TestOCILibrariesFromPaths_FollowsInRootSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "shared"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "shared", "util.libsonnet"), []byte(`{ util: true }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "shared", "util.libsonnet"), filepath.Join(root, "lib", "util.libsonnet")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ociLibrariesFromPaths([]string{root})
+	if got["lib"].Files["util.libsonnet"] != `{ util: true }` {
+		t.Errorf("lib/util.libsonnet = %q, want the in-root link target's content", got["lib"].Files["util.libsonnet"])
+	}
+}
+
+// Every tenant snippet can import an OCI library, so the scan must never read a
+// file outside --library-path: a link to the operator's service-account token
+// or a mounted secret would otherwise land in every tenant's importer.
+func TestOCILibrariesFromPaths_RefusesSymlinksEscapingLibraryPath(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "token")
+	if err := os.WriteFile(secret, []byte(`operator-token`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	secretDir := filepath.Join(outside, "serviceaccount")
+	if err := os.MkdirAll(secretDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secretDir, "token.json"), []byte(`"operator-token"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	lib := filepath.Join(root, "lib")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "main.libsonnet"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(lib, "leak.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "..", filepath.Base(outside), "token"), filepath.Join(lib, "relative-leak.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretDir, filepath.Join(root, "sa")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ociLibrariesFromPaths([]string{root})
+	for _, name := range []string{"leak.json", "relative-leak.json"} {
+		if body, ok := got["lib"].Files[name]; ok {
+			t.Errorf("lib/%s read a file outside --library-path: %q", name, body)
+		}
+	}
+	if _, ok := got["lib"].Files["main.libsonnet"]; !ok {
+		t.Error("lib/main.libsonnet must still load next to the refused links")
+	}
+	if l, ok := got["sa"]; ok {
+		t.Errorf("alias sa links outside --library-path and must not load; got %v", l.Files)
+	}
+	if slices.Contains(ociLibraryAliasesFromPaths([]string{root}), "sa") {
+		t.Error("alias sa links outside --library-path and must not be a known alias")
 	}
 }
 

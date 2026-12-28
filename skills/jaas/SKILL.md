@@ -70,7 +70,8 @@ Then layer options on, in roughly this order of need:
   the library's name); the snippet imports it as `import '<importPath>/file'`.
 - **`spec.tlas`** / **`spec.externalVariables`** — top-level arguments and
   `std.extVar` seeds at render time.
-- **`spec.output`** — `rendered` (default; the artifact carries evaluated JSON) or
+- **`spec.output`** — `rendered` (default; the artifact carries the evaluated JSON as
+  `rendered.json` plus a `kustomization.yaml` listing it) or
   `source` (the artifact carries the raw `.jsonnet`/`.libsonnet`, for a downstream
   snippet to re-evaluate).
 - **`spec.entryFile`** — the file evaluated (default `main.jsonnet`); point each
@@ -87,12 +88,17 @@ Then layer options on, in roughly this order of need:
   `flux push artifact` (an image with multiple layers is not consumed correctly).
   See the [creating-sources](https://jaas.projects.metio.wtf/usage/creating-sources/) guide.
 - The operator renders under **`spec.serviceAccountName`** impersonation; that
-  ServiceAccount needs the tenant RBAC (write `externalartifacts`; read referenced
+  ServiceAccount needs the tenant RBAC (get, create, update, patch and delete
+  `externalartifacts` and patch `externalartifacts/status`; read referenced
   `jsonnetlibraries` and Flux source kinds). Without `serviceAccountName`, the
   operator's `--default-service-account` is used; if that is empty, the snippet is
   rejected.
 - `externalVariables` keys that collide with the operator's `--ext-var` set are
   rejected at admission.
+- A `tailstrict` call counts toward `--max-stack` (default `500`) like any other
+  call, and an accumulator loop such as `f(n - 1, acc + 1) tailstrict` uses about
+  two frames per iteration. Iterate long sequences with `std.foldl`, `std.map` or
+  a comprehension over `std.range` instead of deep recursion.
 
 ## Calling the HTTP renderer
 

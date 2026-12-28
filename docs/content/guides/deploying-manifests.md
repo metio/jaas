@@ -45,8 +45,8 @@ metadata:
   name: manifests-tenant
 rules:
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -153,7 +153,7 @@ Deployment.
 ```shell
 kubectl --namespace default get jsonnetsnippet web-app
 # NAME      READY   URL                                                                                     AGE
-# web-app   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/web-app/<sha256>.tar.gz  5s
+# web-app   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/web-app/sha256-<hex>.tar.gz  5s
 ```
 
 If `READY` is `False`, describe the snippet — the Ready condition's `Reason` and
@@ -178,7 +178,11 @@ kubectl run --rm -i --restart=Never --image=docker.io/curlimages/curl:8.10.1 fet
 # }
 ```
 
-`rendered.json` is the manifest set a Flux consumer applies to the cluster.
+`rendered.json` is the manifest set a Flux consumer applies to the cluster. The
+tarball also carries a `kustomization.yaml` that lists it, so a Flux
+`Kustomization` pointed at the artifact applies it. The output has to be one
+object or a v1 `List`, as here; a bare top-level array of objects fails the
+Kustomization's build.
 
 ## Handoff: roll the manifests out with StageSet
 

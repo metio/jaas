@@ -27,8 +27,8 @@ rules:
   # Both snippets publish their own ExternalArtifact, and derived-config also
   # reads the one base-config publishes.
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

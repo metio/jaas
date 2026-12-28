@@ -117,6 +117,15 @@ shared libraries take the OCI-mount path. This is also the path the cluster-free
 local renderer uses, so the same library tree renders identically on a
 workstation and in the cluster.
 
+Symbolic links inside a `--library-path` directory resolve as long as their
+target stays inside that directory. A jsonnet-bundler vendor tree's alias links,
+such as `grafonnet -> github.com/grafana/grafonnet/gen/grafonnet-latest`, work
+the same as on the HTTP renderer. The operator refuses a link whose target lies
+outside the `--library-path` directory and logs nothing for it: every tenant
+snippet can import an OCI-mounted library, so a link to the operator's
+service-account token or a mounted secret must not reach them. The scan does
+not descend into a symlinked subdirectory below an alias.
+
 ### Library-alias safety
 
 An OCI-mounted alias and a `LibraryRef` alias must not collide. When the operator

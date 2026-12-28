@@ -183,7 +183,7 @@ func TestRun_FluxIntegration_SelfSignedRequiresVWCName(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "Invalid --webhook-validating-config-name") {
+	if !strings.Contains(stderr.String(), "invalid --webhook-validating-config-name") {
 		t.Errorf("stderr = %q, want it to name the missing --webhook-validating-config-name", stderr.String())
 	}
 }

@@ -66,11 +66,16 @@ func TestDefaultMaxConcurrentEvals_ScalesAboveFloor(t *testing.T) {
 	}
 }
 
-// readOCILibraryFiles returns an error when libDir cannot be walked at all —
+// readOCILibraryFiles returns an error when the alias directory cannot be walked at all —
 // here because the directory does not exist, so WalkDir's first callback
 // carries a non-nil err that the walk func propagates.
 func TestReadOCILibraryFiles_NonexistentDirReturnsError(t *testing.T) {
-	if _, err := readOCILibraryFiles(filepath.Join(t.TempDir(), "absent")); err == nil {
+	r, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	if _, err := readOCILibraryFiles(r, "absent"); err == nil {
 		t.Fatal("expected an error walking a nonexistent directory")
 	}
 }
@@ -103,7 +108,12 @@ func TestReadOCILibraryFiles_SkipsUnreadableFileAndKeepsRest(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o644) })
 
-	files, err := readOCILibraryFiles(libDir)
+	r, err := os.OpenRoot(filepath.Dir(libDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	files, err := readOCILibraryFiles(r, filepath.Base(libDir))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

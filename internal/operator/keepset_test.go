@@ -9,29 +9,11 @@ import (
 	"context"
 	"testing"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	jaasv1 "github.com/metio/jaas/api/v1"
 )
-
-func publisherTestClient(t *testing.T, objs ...client.Object) client.Client {
-	t.Helper()
-	return fake.NewClientBuilder().
-		WithScheme(publisherScheme(t)).
-		WithObjects(objs...).
-		WithStatusSubresource(
-			&jaasv1.JsonnetSnippet{},
-			func() client.Object {
-				u := &unstructured.Unstructured{}
-				u.SetGroupVersionKind(externalArtifactGVK)
-				return u
-			}(),
-		).
-		Build()
-}
 
 func assertStored(t *testing.T, p *Publisher, key types.NamespacedName, revision string) {
 	t.Helper()
@@ -62,7 +44,7 @@ func TestReconcile_SourceOutputKeepsEveryHistoryRevision(t *testing.T) {
 	snip.Finalizers = []string{FinalizerName}
 	snip.Spec.Output = jaasv1.OutputSource
 	snip.Spec.History = 2
-	c := publisherTestClient(t, snip)
+	c := newPublisherClient(t, snip)
 	r := newReconciler(t, c)
 	r.Publisher = newTestPublisher(t, c)
 	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
@@ -96,7 +78,7 @@ func TestReconcile_SourceOutputKeepsEveryHistoryRevision(t *testing.T) {
 func TestReconcile_SuspendKeepsRevisionTheExternalArtifactAdvertises(t *testing.T) {
 	snip := sampleSnippet()
 	snip.Finalizers = []string{FinalizerName}
-	c := publisherTestClient(t, snip)
+	c := newPublisherClient(t, snip)
 	r := newReconciler(t, c)
 	r.Publisher = newTestPublisher(t, c)
 	key := types.NamespacedName{Name: snip.Name, Namespace: snip.Namespace}
@@ -106,8 +88,7 @@ func TestReconcile_SuspendKeepsRevisionTheExternalArtifactAdvertises(t *testing.
 	// Publish B without the status write markSynced would have made.
 	current := refetch(t, c, key)
 	current.Spec.Files = map[string]string{"main.jsonnet": `{ ok: false }`}
-	pr, err := r.Publisher.Publish(context.Background(), c, current, `{"ok":false}`, current.Spec.Files,
-		buildKeepRevisions(sha256ContentHash(`{"ok":false}`), current.Status.History, current.Spec.History))
+	pr, err := r.Publisher.Publish(context.Background(), c, current, `{"ok":false}`, current.Spec.Files, nil)
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}

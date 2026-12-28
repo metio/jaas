@@ -7,8 +7,6 @@ package operator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -312,6 +310,12 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if err := r.Client.Update(ctx, &snip); err != nil {
 			return ctrl.Result{}, err
 		}
+		if apimeta.FindStatusCondition(snip.Status.Conditions, jaasv1.ConditionReady) == nil {
+			// The mark is advisory: the requeue below writes a verdict either way.
+			if err := r.markPending(ctx, &snip); err != nil {
+				logger.WarnContext(ctx, "Could not mark the snippet as pending", slog.Any("error", err))
+			}
+		}
 		// Adding a finalizer doesn't change metadata.generation, so the
 		// resulting Update event is dropped by the GenerationChangedPredicate
 		// on the For() watch — the next reconcile has to be requested
@@ -321,6 +325,25 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	return r.reconcileSpec(ctx, logger, &snip)
+}
+
+// markPending writes Ready=Unknown/Pending on a snippet no reconcile has judged
+// yet. The Unknown status is what makes kstatus readers see the snippet as in
+// progress; without a Ready condition they read it as current. The mark leaves
+// status.observedGeneration and status.lastHandledReconcileAt alone, emits no
+// event and counts no reconcile outcome, since all of these report verdicts.
+func (r *SnippetReconciler) markPending(ctx context.Context, snip *jaasv1.JsonnetSnippet) error {
+	helper, err := fluxpatch.NewHelper(snip, r.Client)
+	if err != nil {
+		return err
+	}
+	fluxconditions.Set(snip, &metav1.Condition{
+		Type:    jaasv1.ConditionReady,
+		Status:  metav1.ConditionUnknown,
+		Reason:  ReasonPending,
+		Message: "the operator observed the snippet; its first reconcile has not completed",
+	})
+	return helper.Patch(ctx, snip, fluxpatch.WithOwnedConditions{Conditions: []string{jaasv1.ConditionReady}})
 }
 
 // reconcileDelete withdraws the published artifact and drops the finalizer.
@@ -423,8 +446,12 @@ func (r *SnippetReconciler) classifyWithdrawFailure(snip *jaasv1.JsonnetSnippet,
 	// terminating, which is taking the ExternalArtifact with it anyway. On the
 	// deletion path that is as final as a Forbidden, and holding the finalizer
 	// for it pins the whole namespace behind an object that is already doomed.
+	// A ServiceAccount that does not exist at all is the same case: nothing can
+	// delete the ExternalArtifact as it. WithdrawStorage still runs before the
+	// drop, so only the ExternalArtifact is left to its namespace.
 	unrecoverable := false
-	if !forceDrop && (isPermanentAPIError(err) || apierrors.IsUnauthorized(err)) {
+	_, saGone := isTenantServiceAccountNotFound(err)
+	if !forceDrop && (isPermanentAPIError(err) || apierrors.IsUnauthorized(err) || saGone) {
 		forceDrop = true
 		unrecoverable = true
 		elapsed = r.now().Sub(snip.DeletionTimestamp.Time)
@@ -689,15 +716,15 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		// kubectl describe shows an actionable message.
 		if isPermanentAPIError(err) {
 			logger.ErrorContext(ctx, "Permanent error during cycle detection", slog.Any("error", err))
-			return r.failReady(ctx, snip, ReasonRBACDenied,
-				rbacDenialMessage("walking the dependency graph for cycle detection", err))
+			return r.failReady(ctx, snip, ReasonRBACDenied, cycleDetectionFailureMessage(err))
 		}
-		// Transient: still write Ready=False with the error so describe
-		// surfaces something actionable, then return the error to engage
-		// controller-runtime's backoff.
+		// Transient: still write Ready=False so describe surfaces something
+		// actionable, then return the error to engage controller-runtime's
+		// backoff. The walk crosses namespaces as the operator, so the status
+		// carries a constant and the raw error stays in the log.
 		logger.ErrorContext(ctx, "Cycle detection errored", slog.Any("error", err))
 		if _, ferr := r.failReady(ctx, snip, ReasonSourceFetchFailed,
-			"dependency-cycle detection could not complete: "+err.Error()); ferr != nil {
+			"dependency-cycle detection could not complete: a resource in the dependency graph could not be read; the operator log has the error"); ferr != nil {
 			return ctrl.Result{}, ferr
 		}
 		return ctrl.Result{}, err
@@ -736,6 +763,13 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 			logger.ErrorContext(ctx, "Permanent error building impersonation client", slog.Any("error", err))
 			return r.failReady(ctx, snip, ReasonRBACDenied,
 				rbacDenialMessage("minting the tenant SA token", err))
+		}
+		// The ServiceAccount does not exist. The operator watches no
+		// ServiceAccounts, so failReady's timed requeue is what notices one
+		// being created.
+		if e, ok := isTenantServiceAccountNotFound(err); ok {
+			logger.ErrorContext(ctx, "Tenant ServiceAccount not found", slog.Any("error", err))
+			return r.failReady(ctx, snip, ReasonServiceAccountNotFound, serviceAccountNotFoundMessage(e))
 		}
 		logger.ErrorContext(ctx, "Cannot build impersonation client", slog.Any("error", err))
 		return ctrl.Result{}, fmt.Errorf("build impersonation client: %w", err)
@@ -799,13 +833,12 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		// Write the failure status before backing off, so kubectl describe
 		// shows why the snippet is stuck (a referenced library's source isn't
 		// ready) instead of a stale Ready=True from the last good render —
-		// mirroring the snippet's own sourceRef transient path. The wrapped
-		// error names the library, and classifyFetchError maps it to a
-		// transient reason. failReady's Result is discarded: the returned
-		// error drives controller-runtime's backoff, which is the faster
-		// retry a transient failure wants.
-		lreason, lmsg, _ := classifyFetchError(err)
-		if _, ferr := r.failReady(ctx, snip, lreason, lmsg); ferr != nil {
+		// mirroring the snippet's own sourceRef transient path.
+		// resolveLibraries supplies the reason and the message, already
+		// scrubbed for a library in another namespace. failReady's Result is
+		// discarded: the returned error drives controller-runtime's backoff,
+		// which is the faster retry a transient failure wants.
+		if _, ferr := r.failReady(ctx, snip, reason, msg); ferr != nil {
 			return ctrl.Result{}, ferr
 		}
 		logger.ErrorContext(ctx, "Library resolution errored", slog.Any("error", err))
@@ -856,15 +889,20 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		return ctrl.Result{}, nil
 	}
 
-	// Build the keep-set the Publisher's Prune will retain: the revision
-	// the artifact is about to be published under plus the most-recent
-	// (history-1) entries from Status.History, as full "<algo>:<hex>"
-	// revisions — the form the Backend addresses tarballs by. Derive it
-	// from the gate's fresh read (latest), not the lagging cache (snip), so
-	// the pruned-on-disk set agrees with the history markSynced writes from
-	// the same fresh apiserver state — otherwise a kept revision's tarball
-	// could be pruned out from under a downstream consumer.
-	keepRevisions := buildKeepRevisions(r.publishRevision(snip, rendered, files), latest.Status.History, latest.Spec.History)
+	// Build the keep-set the Publisher's Prune will retain: the
+	// revision about to be published (computed eagerly here so we can
+	// merge it with prior history) plus the most-recent (history-1)
+	// entries from Status.History, as full "<algo>:<hex>" revisions — the
+	// form the Backend addresses tarballs by. Derive it from the gate's
+	// fresh read (latest), not the lagging cache (snip), so the pruned-on-
+	// disk set agrees with the history markSynced writes from the same
+	// fresh apiserver state — otherwise a kept revision's tarball could be
+	// pruned out from under a downstream consumer.
+	renderedRev, err := artifactRevision(snip.Spec.Output, rendered, files)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	keepRevisions := buildKeepRevisions(renderedRev, latest.Status.History, latest.Spec.History)
 
 	pr, err := r.tracedPublish(ctx, tenant, snip, rendered, files, keepRevisions)
 	if err != nil {
@@ -887,32 +925,16 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 			return r.failReady(ctx, snip, ReasonRBACDenied,
 				rbacDenialMessage("publishing the ExternalArtifact", err))
 		}
+		// A token cached for a ServiceAccount deleted since: the upsert drew a
+		// 401 and the re-mint found no ServiceAccount.
+		if e, ok := isTenantServiceAccountNotFound(err); ok {
+			logger.ErrorContext(ctx, "Tenant ServiceAccount not found", slog.Any("error", err))
+			return r.failReady(ctx, snip, ReasonServiceAccountNotFound, serviceAccountNotFoundMessage(e))
+		}
 		logger.ErrorContext(ctx, "Publish errored", slog.Any("error", err))
 		return ctrl.Result{}, err
 	}
 	return r.markSynced(ctx, snip, rendered, pr.Revision, pr.URL, len(files), judgedGen)
-}
-
-// publishRevision returns the revision the artifact for these inputs is
-// published under, which heads the keep-set built ahead of Publish. In
-// source mode that is the source-tree hash, not the rendered hash. An input
-// the Publisher refuses yields the rendered hash; Publish then fails with
-// the same error before anything is stored or pruned.
-func (r *SnippetReconciler) publishRevision(snip *jaasv1.JsonnetSnippet, rendered string, files map[string]string) string {
-	if r.Publisher != nil {
-		if rev, err := r.Publisher.Revision(snip, rendered, files); err == nil {
-			return rev
-		}
-	}
-	return sha256ContentHash(rendered)
-}
-
-// sha256ContentHash returns the "sha256:<hex>" revision string the
-// Publisher produces for rendered in rendered mode, without re-running
-// the gzip pipeline.
-func sha256ContentHash(rendered string) string {
-	sum := sha256.Sum256([]byte(rendered))
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // buildKeepRevisions assembles the keep-set that pairs with the publish
@@ -1053,8 +1075,11 @@ func (r *SnippetReconciler) publish(ctx context.Context, tenant client.Client, s
 		// No publisher wired (tests, eval-only mode) — derive a revision
 		// locally so status.revision still moves forward, but leave URL
 		// empty since there's no on-disk artifact to point at.
-		sum := sha256.Sum256([]byte(rendered))
-		return PublishResult{Revision: "sha256:" + hex.EncodeToString(sum[:])}, nil
+		revision, err := artifactRevision(snip.Spec.Output, rendered, sourceFiles)
+		if err != nil {
+			return PublishResult{}, err
+		}
+		return PublishResult{Revision: revision}, nil
 	}
 	return r.Publisher.Publish(ctx, tenant, snip, rendered, sourceFiles, keepRevisions)
 }
@@ -1203,7 +1228,11 @@ func checkDuplicateLibraryImports(snip *jaasv1.JsonnetSnippet) (string, string) 
 // permissions to read a library fails at the apiserver rather than the
 // operator silently leaking data across tenants. The error return is
 // reserved for transient API failures; spec-level problems (cross-namespace,
-// unknown kind, library not found) surface as (reason, message).
+// unknown kind, library not found) surface as (reason, message). A non-nil
+// error always comes with the reason and message to write to status, so
+// err != nil implies reason != "". A failure that concerns a library in another
+// namespace than the snippet's carries scrubbedCrossNamespaceLibraryMessage, so
+// the tenant learns nothing about that namespace's state.
 func (r *SnippetReconciler) resolveLibraries(ctx context.Context, tenant client.Client, snip *jaasv1.JsonnetSnippet) (map[string]eval.Library, string, string, error) {
 	// Common path: snippets with no library references against an
 	// operator with no OCI-mounted libraries skip every per-CR Get,
@@ -1232,6 +1261,12 @@ func (r *SnippetReconciler) resolveLibraries(ctx context.Context, tenant client.
 			var lib jaasv1.JsonnetLibrary
 			if err := tenant.Get(ctx, types.NamespacedName{Namespace: ns, Name: ref.Name}, &lib); err != nil {
 				crossNS := ns != snip.Namespace
+				// Checked before IsNotFound: the typed error unwraps to the
+				// TokenRequest's NotFound, but it is the snippet's own
+				// ServiceAccount that is missing, not the library.
+				if e, ok := isTenantServiceAccountNotFound(err); ok {
+					return nil, ReasonServiceAccountNotFound, serviceAccountNotFoundMessage(e), nil
+				}
 				if apierrors.IsNotFound(err) {
 					msg := fmt.Sprintf("JsonnetLibrary %q in %q not found", ref.Name, ns)
 					if crossNS {
@@ -1246,7 +1281,12 @@ func (r *SnippetReconciler) resolveLibraries(ctx context.Context, tenant client.
 					}
 					return nil, ReasonRBACDenied, msg, nil
 				}
-				return nil, "", "", fmt.Errorf("get JsonnetLibrary %s/%s: %w", ns, ref.Name, err)
+				wrapped := fmt.Errorf("get JsonnetLibrary %s/%s: %w", ns, ref.Name, err)
+				msg := wrapped.Error()
+				if crossNS {
+					msg = scrubbedCrossNamespaceLibraryMessage(ns, ref.Name)
+				}
+				return nil, ReasonSourceFetchFailed, msg, wrapped
 			}
 			// The library's sourceRef resolves relative to the LIBRARY's
 			// namespace, not the snippet's: a namespace-less sourceRef on a
@@ -1261,10 +1301,21 @@ func (r *SnippetReconciler) resolveLibraries(ctx context.Context, tenant client.
 				// controller-runtime requeues with backoff. %w preserves
 				// the sentinel chain (ErrSourceNotReady, urlguard.*)
 				// across the library prefix.
+				var wrapped error
 				if transient {
-					return nil, "", "", fmt.Errorf("JsonnetLibrary %q in %q: %w", ref.Name, ns, transientErr)
+					wrapped = fmt.Errorf("JsonnetLibrary %q in %q: %w", ref.Name, ns, transientErr)
+					msg = wrapped.Error()
+				} else {
+					msg = fmt.Sprintf("JsonnetLibrary %q in %q: %s", ref.Name, ns, msg)
 				}
-				return nil, reason, fmt.Sprintf("JsonnetLibrary %q in %q: %s", ref.Name, ns, msg), nil
+				// A library in another namespace is scrubbed at the library
+				// level: resolveSnippetSource scrubs against the library's
+				// namespace, which would still describe the source's state or
+				// name a third namespace to this snippet's tenant.
+				if ns != snip.Namespace && reason != ReasonServiceAccountNotFound {
+					msg = scrubbedCrossNamespaceLibraryMessage(ns, ref.Name)
+				}
+				return nil, reason, msg, wrapped
 			}
 			// Reject rather than overwrite on an import-path collision.
 			// checkDuplicateLibraryImports (and admission) already gate
@@ -1335,7 +1386,9 @@ func (r *SnippetReconciler) resolveSnippetSource(ctx context.Context, tenant cli
 			// 5xx tell different stories about target namespace state).
 			// Same-namespace errors stay verbatim — that's the
 			// tenant's own namespace and there's nothing to hide.
-			if isCrossNamespaceRef(ownerNs, src.SourceRef) {
+			// A missing ServiceAccount is the snippet's own and is reported
+			// as such: it says nothing about the target namespace.
+			if reason != ReasonServiceAccountNotFound && isCrossNamespaceRef(ownerNs, src.SourceRef) {
 				msg = scrubbedCrossNamespaceMessage(src.SourceRef)
 			}
 			var origErr error
@@ -1417,6 +1470,12 @@ func isCrossNamespaceRef(ownerNs string, ref *jaasv1.SourceRef) bool {
 //
 // Operators investigating a cross-namespace failure check
 // source-controller's logs in the target namespace, not jaas's status.
+//
+// "Cross-namespace" compares against the namespace the source is resolved for.
+// For a JsonnetLibrary that lives in another namespace than the snippet,
+// resolveLibraries replaces this message with
+// scrubbedCrossNamespaceLibraryMessage, since this one would name the
+// library's source and its namespace to the snippet's tenant.
 func scrubbedCrossNamespaceMessage(ref *jaasv1.SourceRef) string {
 	return fmt.Sprintf("cross-namespace %s %q is not reachable; check the source CR's status in %q",
 		ref.Kind, ref.Name, ref.Namespace)
@@ -1429,6 +1488,54 @@ func scrubbedCrossNamespaceMessage(ref *jaasv1.SourceRef) string {
 func scrubbedCrossNamespaceLibraryMessage(libNs, libName string) string {
 	return fmt.Sprintf("cross-namespace JsonnetLibrary %q is not reachable; check the library in %q",
 		libName, libNs)
+}
+
+// tenantServiceAccountNotFoundError reports that the ServiceAccount a snippet
+// acts as does not exist, so no token can be minted for it. buildTenantClient
+// raises it; the 401 re-mint wrapper carries it as a second branch of its error
+// tree, so every tenant call site can recognise it with errors.As. Namespace is
+// always the snippet's own, which the tenant may see.
+type tenantServiceAccountNotFoundError struct {
+	Namespace, Name string
+	Err             error
+}
+
+func (e *tenantServiceAccountNotFoundError) Error() string {
+	return fmt.Sprintf("ServiceAccount %s/%s not found: %v", e.Namespace, e.Name, e.Err)
+}
+
+func (e *tenantServiceAccountNotFoundError) Unwrap() error { return e.Err }
+
+// isTenantServiceAccountNotFound finds a tenantServiceAccountNotFoundError
+// anywhere in err's tree.
+func isTenantServiceAccountNotFound(err error) (*tenantServiceAccountNotFoundError, bool) {
+	return errors.AsType[*tenantServiceAccountNotFoundError](err)
+}
+
+// serviceAccountNotFoundMessage is the Ready message for a missing tenant
+// ServiceAccount.
+func serviceAccountNotFoundMessage(e *tenantServiceAccountNotFoundError) string {
+	return fmt.Sprintf("ServiceAccount %q does not exist in namespace %q; create it, or point spec.serviceAccountName (or --default-service-account) at an existing one",
+		e.Name, e.Namespace)
+}
+
+// cycleDetectionFailureMessage is the Ready message for a permanent error the
+// dependency-cycle walk hit. The walk reads as the operator across namespaces,
+// and its errors name the object it was reading, so the message names only the
+// class of failure; the raw error goes to the operator log.
+func cycleDetectionFailureMessage(err error) string {
+	var nk *apimeta.NoKindMatchError
+	switch {
+	case errors.As(err, &nk):
+		return "walking the dependency graph for cycle detection refers to kind " + nk.GroupKind.String() +
+			", which is not registered with the apiserver — install the corresponding CRD"
+	case apimeta.IsNoMatchError(err), runtime.IsNotRegisteredError(err):
+		return "walking the dependency graph for cycle detection refers to a kind not registered with the apiserver — install the corresponding CRD"
+	case apierrors.IsForbidden(err):
+		return "RBAC denied walking the dependency graph for cycle detection — the operator ServiceAccount cannot read a resource this snippet's references lead to; the operator log names it"
+	default:
+		return "the apiserver rejected a read while walking the dependency graph for cycle detection; the operator log has the error"
+	}
 }
 
 // isPermanentAPIError reports whether err is an apiserver-side
@@ -1525,6 +1632,9 @@ func rbacDenialMessage(context string, err error) string {
 //     misclassified perma-failure than silently swallow a real
 //     transient one — the workqueue's backoff caps the cost.
 func classifyFetchError(err error) (reason, msg string, transient bool) {
+	if e, ok := isTenantServiceAccountNotFound(err); ok {
+		return ReasonServiceAccountNotFound, serviceAccountNotFoundMessage(e), false
+	}
 	switch {
 	case isPermanentAPIError(err):
 		return ReasonRBACDenied, rbacDenialMessage("reading the source CR", err), false
@@ -2275,6 +2385,9 @@ func (r *SnippetReconciler) tenantClient(ctx context.Context, snip *jaasv1.Jsonn
 func (r *SnippetReconciler) buildTenantClient(ctx context.Context, ns, sa string) (client.Client, error) {
 	token, err := r.TokenCache.Token(ctx, ns, sa)
 	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, &tenantServiceAccountNotFoundError{Namespace: ns, Name: sa, Err: err}
+		}
 		return nil, err
 	}
 	cacheKey := tenantCacheKey(ns, sa)

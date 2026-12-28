@@ -62,10 +62,10 @@ snippet.
 
 One behaviour to plan for: Tanka walks the evaluated object and extracts every
 nested `{apiVersion, kind, …}` into a resource stream. JaaS publishes exactly
-what the entry file evaluates to. Make the entry file emit a flat manifest
-stream — wrap resources in a `v1` `List`, or apply `std.objectValues(...)` over
-your Tanka object — so the consuming Flux `Kustomization` applies every
-resource.
+what the entry file evaluates to. Make the entry file emit a `v1` `List` whose
+`items` are the resources, for example `std.objectValues(...)` over a Tanka object
+that holds them one level deep, so the consuming Flux `Kustomization` applies
+every resource. A bare top-level array fails the Kustomization's build.
 
 ## A migration path
 

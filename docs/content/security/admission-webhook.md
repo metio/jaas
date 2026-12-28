@@ -71,7 +71,7 @@ webhook server hot-reloads without a restart. The relevant flags:
 | `--webhook-validating-config-name` | Name of the `ValidatingWebhookConfiguration` whose `caBundle` is patched. Required in this mode. |
 | `--webhook-service-name` | Service name the webhook is reachable through; used to build the certificate SANs (default `jaas-webhook`). |
 | `--webhook-service-namespace` | Namespace the webhook Service lives in. Empty falls back to `--leader-election-namespace`, then to the in-cluster downward API. |
-| `--webhook-cert-validity` | Validity of the self-signed serving certificate (default `8760h`, one year). |
+| `--webhook-cert-validity` | Validity of the self-signed serving certificate (default `8760h`, one year; `0` also selects the default). Any other value must be at least `1h`; shorter-lived material belongs to cert-manager mode. |
 | `--webhook-port` | Port the webhook server binds to (default `9443`). |
 
 In self-signed mode the operator needs `get`/`update` on the named

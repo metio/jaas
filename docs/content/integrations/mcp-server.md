@@ -63,6 +63,11 @@ Both accept the same inputs:
   overlays the server's `--ext-var` set, since a call is the more specific
   binding.
 
+One call carries at most 1 MiB of Jsonnet source, counting `source` and every
+`tlaCode` and `extCode` value together; a larger call is rejected with a tool
+error. Source nested deeper than 1,000 levels fails evaluation, as on every
+other path (see [Evaluation and security](/rendering/evaluation-and-security/)).
+
 A name may be bound as a string or as code, not both: `tlas` and `tlaCode`
 share one namespace, as do `extVars` and `extCode`. A call that binds a name in
 both is rejected with a tool error naming it. The two kinds are separate,

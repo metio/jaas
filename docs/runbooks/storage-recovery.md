@@ -68,7 +68,7 @@ Diagnose:
 
 ```shell
 kubectl --namespace <jaas-ns> port-forward svc/jaas-storage <port>:8082 &
-curl -fsSL http://localhost:<port>/<namespace>/<snippet>/<rev>.tar.gz | wc -c
+curl -fsSL http://localhost:<port>/<namespace>/<snippet>/sha256-<hex>.tar.gz | wc -c
 ```
 
 If port-forward works but in-cluster fetches fail, look at NetworkPolicy:
@@ -90,7 +90,7 @@ Diagnose:
 ```shell
 # Pull a recent tarball directly to confirm it's the upstream
 kubectl --namespace <jaas-ns> exec deploy/jaas -- \
-  wget -O- http://localhost:8082/<namespace>/<snippet>/<rev>.tar.gz | wc -c
+  wget -O- http://localhost:8082/<namespace>/<snippet>/sha256-<hex>.tar.gz | wc -c
 ```
 
 If the in-pod fetch fails too, check the operator logs for `minio-go` errors. Auth problems (expired session token, rotated access key) show up here distinctly from network problems.
@@ -256,8 +256,8 @@ If a snippet stuck in `Terminating` carries a `Warning WithdrawForced` Kubernete
 # Read the elapsed time + last backend error from the event message:
 kubectl --namespace <ns> describe jsonnetsnippet <name>
 # Locate the orphan in the configured backend:
-#   local:  <--storage-path>/<namespace>/<name>/<rev>.tar.gz
-#   s3:     <--s3-prefix>/<namespace>/<name>/<rev>.tar.gz
+#   local:  <--storage-path>/<namespace>/<name>/sha256-<hex>.tar.gz
+#   s3:     <--s3-prefix>/<namespace>/<name>/sha256-<hex>.tar.gz
 # Remove it once the backend is reachable again.
 ```
 

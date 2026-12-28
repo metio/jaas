@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -318,5 +319,28 @@ func TestRunWithBuilder_NilLoggerFallsBackToDefault(t *testing.T) {
 	}
 	if err := runWithBuilder(context.Background(), Config{Logger: nil}, &rest.Config{}, build); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestNewPreflightChecker_CarriesWatchNamespaces proves that the preflight
+// reviews access in the namespaces the cache is scoped to.
+func TestNewPreflightChecker_CarriesWatchNamespaces(t *testing.T) {
+	restCfg := &rest.Config{Host: "https://127.0.0.1:1"}
+	in := []string{"tenant-a", "tenant-b"}
+	checker, err := newPreflightChecker(restCfg, in, slog.Default())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	in[0] = "changed"
+	if want := []string{"tenant-a", "tenant-b"}; !slices.Equal(checker.Namespaces, want) {
+		t.Errorf("Namespaces = %v, want %v", checker.Namespaces, want)
+	}
+
+	checker, err = newPreflightChecker(restCfg, nil, slog.Default())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(checker.Namespaces) != 0 {
+		t.Errorf("Namespaces = %v, want none", checker.Namespaces)
 	}
 }

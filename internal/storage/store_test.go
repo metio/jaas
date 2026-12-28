@@ -162,11 +162,8 @@ func TestPut_DigestIsIndependentOfFileOrder(t *testing.T) {
 }
 
 // A revision is content-addressed, so re-Putting the same revision is a no-op on
-// disk: the file is NOT rewritten and its mtime is preserved. Re-stamping the
-// mtime would keep advancing the "newest revision" boundary Prune anchors its
-// grace window on, so a just-evicted revision would never be collected while
-// GCGrace > 0. Put still returns the correct Result derived from the existing
-// file.
+// disk: the file is NOT rewritten and its mtime is preserved. Put still returns
+// the correct Result derived from the existing file.
 func TestPut_SameRevisionIsIdempotentAndPreservesMtime(t *testing.T) {
 	s := newTestStore(t)
 	entries := []FileEntry{{Path: "f", Content: []byte("v1")}}
@@ -615,11 +612,9 @@ func TestStore_HTTPHandler_ServesTarballAndRejectsDirectories(t *testing.T) {
 }
 
 // Reverting to a still-retained on-disk revision must not prune the revision it
-// displaces within the grace window. The revived (older) revision's Put skips
-// the write but bumps its mtime to now, so the displaced newer revision gets a
-// fresh supersession anchor — otherwise selectPruneVictims falls back to the
-// displaced file's own (already-past-grace) mtime and deletes it in the same
-// reconcile, 404'ing a consumer that just pinned it.
+// displaces within the grace window, however old both tarballs are: the window
+// starts at the revert, so a consumer that just pinned the displaced revision
+// can still fetch it.
 func TestPut_RevertToOlderRevisionDoesNotPruneDisplacedWithinGrace(t *testing.T) {
 	s := newTestStore(t)
 	root := s.fs.Name()

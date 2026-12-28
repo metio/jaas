@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/metio/jaas/internal/cliflags"
 	"github.com/metio/jaas/internal/eval"
 	"github.com/metio/jaas/internal/handler"
 	"github.com/metio/jaas/internal/mcp"
@@ -45,6 +46,15 @@ func runMCP(args, env []string, _, stderr io.Writer, sigs <-chan os.Signal) int 
 		if errors.Is(err, pflag.ErrHelp) {
 			return 0
 		}
+		return 2
+	}
+
+	if err := cliflags.ValidateEvalLimits(*maxStack, *evalTimeout); err != nil {
+		fmt.Fprintln(stderr, "jaas mcp:", err)
+		return 2
+	}
+	if err := cliflags.ValidateLogging(*logLevel, *logFormat); err != nil {
+		fmt.Fprintln(stderr, "jaas mcp:", err)
 		return 2
 	}
 

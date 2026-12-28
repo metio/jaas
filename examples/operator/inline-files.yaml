@@ -6,12 +6,17 @@
 # the rendered JSON into a tar.gz, and upserts an ExternalArtifact CR
 # pointing at the operator's storage HTTP server.
 #
-# Downstream Flux consumers reference the ExternalArtifact by name to
-# read the rendered output:
+# The snippet renders a ConfigMap. Downstream Flux consumers reference the
+# ExternalArtifact by name; this Kustomization applies the ConfigMap:
 #
 #   apiVersion: kustomize.toolkit.fluxcd.io/v1
 #   kind: Kustomization
+#   metadata:
+#     name: consume-rendered
+#     namespace: default
 #   spec:
+#     interval: 10m
+#     prune: true
 #     sourceRef:
 #       kind: ExternalArtifact
 #       name: hello-world
@@ -21,6 +26,34 @@ kind: ServiceAccount
 metadata:
   name: hello-world-tenant
   namespace: default
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hello-world-tenant
+  namespace: default
+rules:
+  # The operator writes, and on snippet deletion removes, the published
+  # ExternalArtifact as this ServiceAccount.
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hello-world-tenant
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: hello-world-tenant
+    namespace: default
+roleRef:
+  kind: Role
+  name: hello-world-tenant
+  apiGroup: rbac.authorization.k8s.io
 
 ---
 apiVersion: jaas.metio.wtf/v1
@@ -34,9 +67,14 @@ spec:
   files:
     main.jsonnet: |
       {
-        greeting: 'hello',
-        recipient: std.extVar('audience'),
-        timestamp: std.extVar('now'),
+        apiVersion: 'v1',
+        kind: 'ConfigMap',
+        metadata: { name: 'hello-world', namespace: 'default' },
+        data: {
+          greeting: 'hello',
+          recipient: std.extVar('audience'),
+          timestamp: std.extVar('now'),
+        },
       }
   externalVariables:
     - name: audience

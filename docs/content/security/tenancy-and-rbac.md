@@ -39,9 +39,9 @@ stays minimal:
   Flux source kinds it chains from (`GitRepository`, `OCIRepository`, `Bucket`,
   `ExternalArtifact`).
 
-The operator does not need `create`/`update`/`patch` on `ExternalArtifact` in its
-own ClusterRole — that write is done as the tenant, so the verb lives on the
-tenant Role below.
+The operator does not need `create`/`update`/`patch`/`delete` on
+`ExternalArtifact` in its own ClusterRole — those writes are done as the tenant,
+so the verbs live on the tenant Role below.
 
 ## The tenant Role
 
@@ -59,8 +59,8 @@ rules:
   # Required: the operator writes the snippet's ExternalArtifact as
   # the tenant ServiceAccount. Without these the publish step is denied.
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
   # Required only when the snippet uses spec.libraries (JsonnetLibrary refs).
   - apiGroups: [jaas.metio.wtf]
     resources: [jsonnetlibraries]
@@ -74,10 +74,12 @@ rules:
 
 Notes on each rule:
 
-- The `externalartifacts` write verbs (`create`, `update`, `patch`) are
-  mandatory. The operator writes the published artifact CR through the
-  impersonating client on purpose, so one tenant Role governs both source-side
-  reads and artifact-side writes.
+- Publishing needs `get`, `create` and `update` on `externalartifacts`, and
+  `patch` on `externalartifacts/status`, which carries the artifact's URL and
+  digest. `delete` withdraws the artifact when its snippet is deleted. The
+  operator writes the published artifact CR through the impersonating client on
+  purpose, so one tenant Role governs both source-side reads and artifact-side
+  writes.
 - The `jsonnetlibraries` rule is needed only when a snippet references libraries
   through `spec.libraries`. See [snippet sources](/operator/snippet-sources/) for how
   libraries reach a snippet.

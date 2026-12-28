@@ -47,8 +47,8 @@ metadata:
   name: dashboards-tenant
 rules:
   - apiGroups: [source.toolkit.fluxcd.io]
-    resources: [externalartifacts]
-    verbs: [get, create, update, patch]
+    resources: [externalartifacts, externalartifacts/status]
+    verbs: [get, create, update, patch, delete]
   - apiGroups: [jaas.metio.wtf]
     resources: [jsonnetlibraries]
     verbs: [get]
@@ -167,7 +167,7 @@ naming the library `grafana` would let you drop the field. `kind` is always
 ```shell
 kubectl --namespace default get jsonnetsnippet api-latency
 # NAME          READY   URL                                                                                         AGE
-# api-latency   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/api-latency/<sha256>.tar.gz  5s
+# api-latency   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/api-latency/sha256-<hex>.tar.gz  5s
 ```
 
 If `READY` is `False`, describe the snippet — the Ready condition's `Reason` and

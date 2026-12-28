@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -144,6 +145,86 @@ func TestExtractTarball_PathPrefixFiltersAndStrips(t *testing.T) {
 	}
 	if _, ok := got["README.md"]; ok {
 		t.Errorf("README.md leaked through prefix filter")
+	}
+}
+
+func TestCanonicalPathPrefix(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"", ""},
+		{".", ""},
+		{"./", ""},
+		{"/", ""},
+		{"//", ""},
+		{"dashboards", "dashboards"},
+		{"dashboards/", "dashboards"},
+		{"./dashboards", "dashboards"},
+		{"/dashboards", "dashboards"},
+		{"//dashboards", "dashboards"},
+		{"dashboards/.", "dashboards"},
+		{"./dashboards/", "dashboards"},
+		{"a//b/", "a/b"},
+		{"..", ".."},
+		{"../x", "../x"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q", tt.in), func(t *testing.T) {
+			if got := canonicalPathPrefix(tt.in); got != tt.want {
+				t.Errorf("canonicalPathPrefix(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExtractTarball_PathPrefixForms(t *testing.T) {
+	body := buildTarGz(t, map[string]string{
+		"dashboards/main.jsonnet":    `{ main: true }`,
+		"dashboards/sub/x.libsonnet": `{ x: true }`,
+		"other/y.jsonnet":            `{ y: true }`,
+		"top.jsonnet":                `{ top: true }`,
+	})
+	subtree := map[string]string{
+		"main.jsonnet":    `{ main: true }`,
+		"sub/x.libsonnet": `{ x: true }`,
+	}
+	root := map[string]string{
+		"dashboards/main.jsonnet":    `{ main: true }`,
+		"dashboards/sub/x.libsonnet": `{ x: true }`,
+		"other/y.jsonnet":            `{ y: true }`,
+		"top.jsonnet":                `{ top: true }`,
+	}
+	nothing := map[string]string{}
+
+	tests := []struct {
+		prefix string
+		want   map[string]string
+	}{
+		{"dashboards", subtree},
+		{"dashboards/", subtree},
+		{"./dashboards", subtree},
+		{"/dashboards", subtree},
+		{"//dashboards", subtree},
+		{"dashboards/.", subtree},
+		{"./dashboards/", subtree},
+		{"", root},
+		{".", root},
+		{"./", root},
+		{"/", root},
+		{"..", nothing},
+		{"../dashboards", nothing},
+		{"dashboards/../..", nothing},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q", tt.prefix), func(t *testing.T) {
+			got, err := extractTarball(bytes.NewReader(body), tt.prefix, 1<<20)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("path %q extracted %v, want %v", tt.prefix, got, tt.want)
+			}
+		})
 	}
 }
 

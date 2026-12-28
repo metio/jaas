@@ -78,9 +78,11 @@ func (c *retryUnauthorizedClient) do(ctx context.Context, op func(client.Client)
 	}
 	fresh, refreshErr := c.refresh(ctx)
 	if refreshErr != nil {
-		// The 401 stays at the head of the chain so callers still classify this
-		// as an authentication failure rather than as a minting failure.
-		return fmt.Errorf("%w (re-minting a token for ServiceAccount %s/%s failed: %v)",
+		// Both errors are wrapped. The 401 comes first, so callers that match
+		// the first branch still classify this as an authentication failure;
+		// the minting failure is wrapped too, so errors.As still finds a
+		// missing ServiceAccount in it.
+		return fmt.Errorf("%w (re-minting a token for ServiceAccount %s/%s failed: %w)",
 			err, c.namespace, c.serviceAccount, refreshErr)
 	}
 	c.mu.Lock()
