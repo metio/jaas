@@ -790,21 +790,29 @@ func loadKubeconfig(path string) (*rest.Config, error) {
 // request HEADERS (the slowloris guard) and leaves the bodies to the
 // protocol's own lifecycle.
 //
-// Shutdown waits for active requests without cancelling their contexts, and
-// the SDK offers no way to close its sessions from outside, so a single
-// connected client would hold Shutdown until its deadline. Every request
-// context therefore derives from a base context that is cancelled when Shutdown
-// starts, which ends the standing streams. Tool calls still in flight are
-// cancelled with them, the same exposure as a client disconnect.
+// Shutdown waits for active requests without cancelling them. A tool call ends
+// by itself and gets the shutdown window to deliver its result, but the GET
+// stream lasts as long as its client stays connected, so one idle client would
+// hold Shutdown until its deadline. The contexts of GET requests are therefore
+// cancelled when Shutdown starts. POST requests keep theirs: the SDK detaches a
+// running tool call from its request context, so cancelling one would drop the
+// result without stopping the tool.
 func newMCPHTTPServer(addr string, handler http.Handler) *http.Server {
-	base, cancel := context.WithCancel(context.Background())
+	stopping, stop := context.WithCancel(context.Background())
 	srv := &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: 10 * time.Second,
-		Handler:           handler,
-		BaseContext:       func(net.Listener) context.Context { return base },
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+				defer context.AfterFunc(stopping, cancel)()
+				r = r.WithContext(ctx)
+			}
+			handler.ServeHTTP(w, r)
+		}),
 	}
-	srv.RegisterOnShutdown(cancel)
+	srv.RegisterOnShutdown(stop)
 	return srv
 }
 
