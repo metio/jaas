@@ -81,10 +81,10 @@ re-publishes automatically once the resources exist.
 
 Between a storage loss and the first re-publish, an `ExternalArtifact`'s
 `status.artifact.url` points at a tarball that is not yet on disk, so
-downstream Flux consumers (kustomize-controller, helm-controller,
-grafana-operator) see `404 Not Found`. The operator marks the artifact
-not-ready until `Publish` runs again, and consumers gate on `Ready=True`, so
-they retry with backoff and recover on their own once the re-render lands.
+downstream Flux consumers (kustomize-controller, grafana-operator) see
+`404 Not Found`. The operator marks the artifact not-ready until `Publish` runs
+again, and consumers gate on `Ready=True`, so they retry with backoff and recover
+on their own once the re-render lands.
 
 To shrink the gap:
 
@@ -118,7 +118,7 @@ the storage Service and fetch one tarball:
 
 ```shell
 kubectl --namespace <jaas-ns> port-forward svc/jaas-storage 8082:8082 &
-curl -fsSL http://localhost:8082/<namespace>/<snippet>/<rev>.tar.gz | wc -c
+curl -fsSL http://localhost:8082/<namespace>/<snippet>/sha256-<hex>.tar.gz | wc -c
 ```
 
 A non-zero byte count and a `2xx` status mean the artifact is recovered and

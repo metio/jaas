@@ -310,36 +310,25 @@ func run(args, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) in
 			return 1
 		}
 
-		if *f.EnableWebhook {
-			switch *f.WebhookCertMode {
-			case "cert-manager":
-				// External tooling provisions tls.crt/tls.key under
-				// WebhookCertDir. Nothing to do here.
-			case "self-signed":
-				if *f.WebhookVWCName == "" {
-					fmt.Fprintln(stderr, "Invalid --webhook-validating-config-name: required when --webhook-cert-mode=self-signed")
-					return 2
-				}
-				ns := resolveSelfSignedNamespace(*f.WebhookServiceNamespace, *f.LeaderElectionNamespace, env)
-				done, err := provisionSelfSignedWebhookCert(ctx, opRestCfg, selfsignedConfig{
-					Namespace:   ns,
-					ServiceName: *f.WebhookServiceName,
-					CertDir:     *f.WebhookCertDir,
-					Validity:    *f.WebhookCertValidity,
-					VWCName:     *f.WebhookVWCName,
-				})
-				if err != nil {
-					slog.ErrorContext(ctx, "Cannot provision self-signed webhook cert", slog.Any("error", err))
-					return 1
-				}
-				webhookRenewerDone = done
-				slog.InfoContext(ctx, "Self-signed webhook cert provisioned",
-					slog.String("certDir", *f.WebhookCertDir),
-					slog.String("vwc", *f.WebhookVWCName))
-			default:
-				fmt.Fprintf(stderr, "Invalid --webhook-cert-mode %q: must be \"cert-manager\" or \"self-signed\"\n", *f.WebhookCertMode)
-				return 2
+		// In cert-manager mode external tooling provisions the files under
+		// WebhookCertDir.
+		if *f.EnableWebhook && *f.WebhookCertMode == "self-signed" {
+			ns := resolveSelfSignedNamespace(*f.WebhookServiceNamespace, *f.LeaderElectionNamespace, env)
+			done, err := provisionSelfSignedWebhookCert(ctx, opRestCfg, selfsignedConfig{
+				Namespace:   ns,
+				ServiceName: *f.WebhookServiceName,
+				CertDir:     *f.WebhookCertDir,
+				Validity:    *f.WebhookCertValidity,
+				VWCName:     *f.WebhookVWCName,
+			})
+			if err != nil {
+				slog.ErrorContext(ctx, "Cannot provision self-signed webhook cert", slog.Any("error", err))
+				return 1
 			}
+			webhookRenewerDone = done
+			slog.InfoContext(ctx, "Self-signed webhook cert provisioned",
+				slog.String("certDir", *f.WebhookCertDir),
+				slog.String("vwc", *f.WebhookVWCName))
 		}
 	}
 
@@ -1027,6 +1016,7 @@ func provisionSelfSignedWebhookCert(ctx context.Context, restCfg *rest.Config, c
 			return
 		}
 		if err := renewer.Run(ctx); err != nil {
+			operator.RecordWebhookCertRenewalFailure()
 			slog.WarnContext(ctx, "Self-signed webhook cert renewer exited",
 				slog.Any("error", err))
 		}

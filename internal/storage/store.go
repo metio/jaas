@@ -21,6 +21,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -158,29 +159,13 @@ func (s *Store) Put(_ context.Context, namespace, name, revision string, entries
 
 	// A revision is content-addressed: the same revision means byte-identical
 	// tarball bytes (deterministic entry ordering + zero ModTime). If it is
-	// already on disk, rewriting it would only re-stamp its mtime — which
-	// keeps advancing the "newest revision" boundary Prune anchors its grace
-	// window on, so a just-evicted revision's grace never elapses and it is
-	// never collected. Skip the write and re-derive the Result from the
-	// existing file, leaving its mtime untouched.
+	// already on disk, skip the write and re-derive the Result from the
+	// existing file. Its mtime stays as it is, so a steady republish changes
+	// no storage metadata.
 	if info, statErr := s.fs.Stat(finalRel); statErr == nil && !info.IsDir() {
 		digest, err := s.digestOf(finalRel)
 		if err != nil {
 			return Result{}, err
-		}
-		// Reviving a revision that is OLDER than another already on disk is a
-		// REVERT (the input rolled back to a still-retained revision). Leaving
-		// its mtime untouched would leave the displaced newer revisions with no
-		// strictly-newer sibling for selectPruneVictims to anchor their grace
-		// window on — it would fall back to each displaced file's own mtime and
-		// prune it immediately, opening the pin-then-fetch 404 race the grace
-		// window exists to close. Bump the revived file to now so the displaced
-		// revisions get a fresh supersession anchor. A steady republish (this
-		// file is already the newest, no newer sibling) skips the bump, so the
-		// grace boundary doesn't churn.
-		if s.hasNewerSibling(dir, RevisionFilename(revision), info.ModTime()) {
-			now := s.clock()
-			_ = s.fs.Chtimes(finalRel, now, now)
 		}
 		return Result{Path: finalRel, SizeBytes: info.Size(), DigestSHA256: digest}, nil
 	}
@@ -225,31 +210,6 @@ func (s *Store) Open(_ context.Context, namespace, name, revision string) (io.Re
 		return nil, fmt.Errorf("storage: open %q: %w", rel, err)
 	}
 	return f, nil
-}
-
-// hasNewerSibling reports whether any OTHER revision file in dir has a strictly
-// newer mtime than ref — i.e. reviving self would be reverting behind a
-// still-present newer revision. Errors reading a sibling are ignored (best
-// effort): a missed newer sibling only forgoes the revert bump, never a false
-// positive.
-func (s *Store) hasNewerSibling(dir, self string, refMtime time.Time) bool {
-	names, err := s.fs.ReadDirNames(dir)
-	if err != nil {
-		return false
-	}
-	for _, n := range names {
-		if n == self || !strings.HasSuffix(n, ".tar.gz") {
-			continue
-		}
-		info, statErr := s.fs.Stat(filepath.Join(dir, n))
-		if statErr != nil || info.IsDir() {
-			continue
-		}
-		if info.ModTime().After(refMtime) {
-			return true
-		}
-	}
-	return false
 }
 
 // digestOf returns the hex SHA-256 of an already-stored tarball, read through
@@ -356,11 +316,12 @@ func (s *Store) Delete(_ context.Context, namespace, name string) error {
 // keep-set is a no-op — Prune never wipes all revisions; use Delete
 // for that. ctx is unused — same reasoning as Put.
 //
-// grace is the minimum time a non-keep revision is retained after it
-// was superseded. Supersession time is derived from the earliest mtime
-// strictly newer than the candidate's own mtime — the file that
-// displaced it. The window survives operator restarts because the
-// proxy is on-disk metadata, not memory. grace == 0 prunes eagerly.
+// grace is the minimum time a revision is retained after it left the
+// keep-set. The first Prune that sees a revision outside the keep-set
+// records that moment as the mtime of an empty <rev>.tar.gz.evicted marker
+// next to the tarball, so the window survives operator restarts. A revision
+// that re-enters the keep-set loses its marker, and a later eviction starts
+// a fresh window. grace == 0 prunes eagerly.
 func (s *Store) Prune(_ context.Context, namespace, name string, keepRevisions []string, grace time.Duration) error {
 	if namespace == "" || name == "" {
 		return fmt.Errorf("storage: namespace/name required, got (%q,%q)", namespace, name)
@@ -389,19 +350,32 @@ func (s *Store) Prune(_ context.Context, namespace, name string, keepRevisions [
 		return fmt.Errorf("storage: list %q: %w", dir, err)
 	}
 
-	cands := make([]pruneCandidate, 0, len(entries))
+	arts := make([]pruneCandidate, 0, len(entries))
+	markers := map[string]pruneCandidate{}
 	for _, n := range entries {
 		if !looksLikeOurArtifactFilename(n) || strings.HasSuffix(n, ".tmp") {
 			continue
 		}
-		info, statErr := s.fs.Stat(filepath.Join(dir, n))
+		rel := filepath.Join(dir, n)
+		info, statErr := s.fs.Stat(rel)
 		if statErr != nil {
 			continue
 		}
-		cands = append(cands, pruneCandidate{keepKey: n, removeKey: filepath.Join(dir, n), mtime: info.ModTime()})
+		keepKey, isMarker := strings.CutSuffix(n, evictedMarkerSuffix)
+		cand := pruneCandidate{keepKey: keepKey, removeKey: rel, mtime: info.ModTime()}
+		if isMarker {
+			markers[keepKey] = cand
+		} else {
+			arts = append(arts, cand)
+		}
 	}
 
-	for _, key := range selectPruneVictims(cands, keepSet, s.clock(), grace) {
+	now := s.clock()
+	plan := planPrune(arts, markers, keepSet, now, grace)
+	// Tarballs go before their markers: a pass that fails in between leaves
+	// an orphaned marker the next pass removes, whereas the reverse order
+	// would restart the window of a revision whose grace has elapsed.
+	for _, key := range slices.Concat(plan.removeArtifacts, plan.removeMarkers) {
 		if err := s.fs.Remove(key); err != nil {
 			// Propagate the first Remove failure rather than swallowing it,
 			// matching the S3 backend so a failing Prune surfaces on both
@@ -410,13 +384,43 @@ func (s *Store) Prune(_ context.Context, namespace, name string, keepRevisions [
 			return fmt.Errorf("storage: prune remove %q: %w", key, err)
 		}
 	}
+	for _, keepKey := range plan.markEvicted {
+		if err := s.markEvicted(filepath.Join(dir, evictedMarkerName(keepKey)), now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// pruneCandidate is one artifact a Prune pass considers. keepKey is the
-// <rev>.tar.gz filename matched against the keep-set; removeKey is the
-// identity handed back for deletion — a filesystem path for the local
-// store, an object key for S3; mtime drives the grace-window decision.
+// markEvicted creates the empty eviction marker at rel with now as its
+// mtime.
+func (s *Store) markEvicted(rel string, now time.Time) error {
+	f, err := s.fs.Create(rel, 0o644)
+	if err != nil {
+		return fmt.Errorf("storage: mark evicted %q: %w", rel, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("storage: mark evicted %q: %w", rel, err)
+	}
+	// Creation already stamped the wall-clock time; this aligns the marker
+	// with an injected clock, so a failure costs nothing in production.
+	_ = s.fs.Chtimes(rel, now, now)
+	return nil
+}
+
+// evictedMarkerSuffix is appended to a tarball's filename to name the empty
+// marker whose timestamp records when the revision left the keep-set.
+const evictedMarkerSuffix = ".evicted"
+
+// evictedMarkerName returns the marker filename for a <rev>.tar.gz filename.
+func evictedMarkerName(keepKey string) string { return keepKey + evictedMarkerSuffix }
+
+// pruneCandidate is one stored tarball or eviction marker a Prune pass
+// considers. keepKey is the <rev>.tar.gz filename matched against the
+// keep-set — for a marker, that of the tarball it belongs to; removeKey is
+// the identity handed back for deletion — a filesystem path for the local
+// store, an object key for S3; mtime is the eviction time of a marker and
+// plays no part in the decision for a tarball.
 type pruneCandidate struct {
 	keepKey   string
 	removeKey string
@@ -437,47 +441,46 @@ func buildPruneKeepSet(keepRevisions []string) (map[string]struct{}, error) {
 	return keepSet, nil
 }
 
-// selectPruneVictims returns the removeKeys of every candidate that is NOT
-// in keepSet and — when grace > 0 — has been superseded for at least grace.
-// Supersession time is the earliest strictly-newer candidate mtime, or the
-// candidate's own mtime when none is newer (a successor shares its mtime at
-// coarse filesystem/S3 granularity, or it's the newest-but-not-kept) so an
-// orphan is never pinned forever rather than reclaimed once grace elapses.
-// Shared by the filesystem and S3 backends so their prune semantics can't
-// drift.
-func selectPruneVictims(cands []pruneCandidate, keepSet map[string]struct{}, now time.Time, grace time.Duration) []string {
-	var victims []string
-	for _, c := range cands {
-		if _, keep := keepSet[c.keepKey]; keep {
-			continue
-		}
-		if grace > 0 {
-			superseded := earliestNewerMtime(cands, c.mtime)
-			if superseded.IsZero() {
-				superseded = c.mtime
-			}
-			if now.Sub(superseded) < grace {
-				continue
-			}
-		}
-		victims = append(victims, c.removeKey)
-	}
-	return victims
+// prunePlan is what one Prune pass changes in storage.
+type prunePlan struct {
+	removeArtifacts []string // removeKeys of tarballs to delete
+	removeMarkers   []string // removeKeys of eviction markers to delete
+	markEvicted     []string // keepKeys of tarballs that need a marker stamped now
 }
 
-// earliestNewerMtime returns the smallest candidate mtime strictly greater
-// than ref, or the zero time when none is newer.
-func earliestNewerMtime(cands []pruneCandidate, ref time.Time) time.Time {
-	var out time.Time
-	for _, c := range cands {
-		if !c.mtime.After(ref) {
+// planPrune decides one Prune pass over the stored tarballs and their
+// eviction markers, keyed by the tarball's keepKey. A tarball outside keepSet
+// is removed when grace is zero or its marker is at least grace old; without
+// a marker it was evicted just now and gets one. A marker is removed when its
+// tarball is kept, goes away in this pass, or no longer exists. Every list is
+// ordered by key. Shared by the filesystem and S3 backends so their prune
+// semantics can't drift.
+func planPrune(arts []pruneCandidate, markers map[string]pruneCandidate, keepSet map[string]struct{}, now time.Time, grace time.Duration) prunePlan {
+	var plan prunePlan
+	retained := make(map[string]struct{}, len(markers)) // evicted tarballs still inside their window
+	sorted := slices.SortedFunc(slices.Values(arts), func(a, b pruneCandidate) int {
+		return cmp.Compare(a.keepKey, b.keepKey)
+	})
+	for _, art := range sorted {
+		if _, keep := keepSet[art.keepKey]; keep {
 			continue
 		}
-		if out.IsZero() || c.mtime.Before(out) {
-			out = c.mtime
+		marker, marked := markers[art.keepKey]
+		switch {
+		case grace <= 0 || (marked && now.Sub(marker.mtime) >= grace):
+			plan.removeArtifacts = append(plan.removeArtifacts, art.removeKey)
+		case marked:
+			retained[art.keepKey] = struct{}{}
+		default:
+			plan.markEvicted = append(plan.markEvicted, art.keepKey)
 		}
 	}
-	return out
+	for _, keepKey := range slices.Sorted(maps.Keys(markers)) {
+		if _, ok := retained[keepKey]; !ok {
+			plan.removeMarkers = append(plan.removeMarkers, markers[keepKey].removeKey)
+		}
+	}
+	return plan
 }
 
 // clock returns the wall-clock used by Prune's grace comparison and
@@ -499,9 +502,10 @@ func (s *Store) SetNow(fn func() time.Time) { s.now = fn }
 // looksLikeOurArtifactFilename reports whether name matches a filename shape
 // this package writes — `<algo>-<hex>.tar.gz` (the production shape, where
 // RevisionFilename mapped the digest's ':' to '-') or a bare `<hex>.tar.gz`,
-// with an optional `.tmp` suffix. Used as a defence-in-depth filter in Prune /
-// Sweep so non-operator files dropped in the same directory by another process
-// (debug bundles, sidecar caches with foreign names) survive cleanup.
+// with an optional `.tmp` or `.evicted` suffix. Used as a defence-in-depth
+// filter in Prune / Sweep so non-operator files dropped in the same directory
+// by another process (debug bundles, sidecar caches with foreign names)
+// survive cleanup.
 //
 // The shape constraint is tighter than a length check — many tests use short
 // hex stubs like "abc123" — but every conceivable foreign-file pattern (with
@@ -510,6 +514,8 @@ func (s *Store) SetNow(fn func() time.Time) { s.now = fn }
 func looksLikeOurArtifactFilename(name string) bool {
 	var rev string
 	switch {
+	case strings.HasSuffix(name, ".tar.gz"+evictedMarkerSuffix):
+		rev = strings.TrimSuffix(name, ".tar.gz"+evictedMarkerSuffix)
 	case strings.HasSuffix(name, ".tar.gz.tmp"):
 		rev = strings.TrimSuffix(name, ".tar.gz.tmp")
 	case strings.HasSuffix(name, ".tar.gz"):

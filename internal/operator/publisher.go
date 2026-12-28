@@ -19,6 +19,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
@@ -64,12 +65,12 @@ type Publisher struct {
 	Clock   func() time.Time
 
 	// MaxArtifactBytes caps the published content size in bytes. The cap
-	// measures the sum of the tarball members' content — len(rendered) in
-	// Output=rendered mode, the whole sourceFiles tree in Output=source
-	// mode — so it bounds what actually lands on disk/S3 in either mode. A
-	// snippet over the cap fails with ErrArtifactTooLarge before any
-	// write, so one runaway snippet can't fill the storage volume. Zero
-	// disables.
+	// measures the sum of the tarball members' content — the evaluated JSON
+	// plus a small constant kustomization in Output=rendered mode, the
+	// whole sourceFiles tree in Output=source mode — so it bounds what
+	// actually lands on disk/S3 in either mode. A snippet over the cap
+	// fails with ErrArtifactTooLarge before any write, so one runaway
+	// snippet can't fill the storage volume. Zero disables.
 	MaxArtifactBytes int64
 
 	// GCGrace is the minimum time a revision evicted from the keep-set
@@ -130,8 +131,8 @@ func (p *Publisher) Publish(ctx context.Context, c client.Client, snip *jaasv1.J
 		return PublishResult{}, err
 	}
 	// Cap the actual published content for every Output mode. In rendered
-	// mode the single entry's content is len(rendered); in source mode it
-	// is the whole sourceFiles tree — len(rendered) would not measure that.
+	// mode that is the evaluated JSON plus the constant kustomization; in
+	// source mode it is the whole sourceFiles tree.
 	// Summing the built entries' bytes is the right measure because those
 	// are exactly the bytes Store.Put writes into the tarball.
 	//
@@ -184,6 +185,27 @@ func (p *Publisher) Publish(ctx context.Context, c client.Client, snip *jaasv1.J
 	return PublishResult{Revision: revision, URL: p.url(res.Path)}, nil
 }
 
+// PublishedRevision reads the revision the snippet's ExternalArtifact
+// currently advertises in status.artifact.revision, or "" when no
+// ExternalArtifact exists. That revision can be missing from the snippet's
+// status.history: a spec edit landing between Publish and the status write
+// skips the history update, yet consumers already fetch the published URL.
+func (p *Publisher) PublishedRevision(ctx context.Context, r client.Reader, namespace, name string) (string, error) {
+	ea := &unstructured.Unstructured{}
+	ea.SetGroupVersionKind(externalArtifactGVK)
+	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, ea); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("publisher: get ExternalArtifact: %w", err)
+	}
+	rev, _, err := unstructured.NestedString(ea.Object, "status", "artifact", "revision")
+	if err != nil {
+		return "", fmt.Errorf("publisher: ExternalArtifact status.artifact.revision: %w", err)
+	}
+	return rev, nil
+}
+
 // PruneStored runs a keep-set Prune on the snippet's stored revisions
 // without a fresh Put or ExternalArtifact upsert. Used by the suspended
 // reconcile path: a paused snippet still re-enters the reconciler on
@@ -232,44 +254,81 @@ func (p *Publisher) WithdrawStorage(ctx context.Context, snip *jaasv1.JsonnetSni
 	return p.Store.Delete(ctx, snip.Namespace, snip.Name)
 }
 
-// buildEntries derives the tarball members from the snippet's Output mode.
-// In "rendered" mode the archive holds a single rendered.json; in "source"
-// mode it carries every entry from sourceFiles verbatim, useful for
-// downstream consumers that want to re-evaluate themselves. sourceFiles
-// is the resolved source — same map for inline spec.files and for
-// sourceRef-fetched content — so source-mode publishing works uniformly
-// across both source shapes.
-func (p *Publisher) buildEntries(snip *jaasv1.JsonnetSnippet, rendered string, sourceFiles map[string]string) ([]storage.FileEntry, string, error) {
-	switch snip.Spec.Output {
+// The members of a rendered artifact. The kustomization is what makes a Flux
+// Kustomization apply the output: kustomize-controller generates one for an
+// artifact without it, and that generator only collects .yaml and .yml files.
+// The name rendered.json is part of the contract with chained snippets, which
+// set it as their entryFile.
+const (
+	renderedEntryName      = "rendered.json"
+	kustomizationEntryName = "kustomization.yaml"
+	renderedKustomization  = `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rendered.json
+`
+)
+
+// artifactMembers returns the tarball members, path to content, for an Output
+// mode. "rendered" mode holds the evaluated JSON and the kustomization listing
+// it; "source" mode carries sourceFiles verbatim, for downstream consumers
+// that want to re-evaluate themselves. sourceFiles is the resolved source —
+// same map for inline spec.files and for sourceRef-fetched content — so
+// source-mode publishing works uniformly across both source shapes.
+func artifactMembers(output, rendered string, sourceFiles map[string]string) (map[string]string, error) {
+	switch output {
 	case jaasv1.OutputSource:
-		entries := make([]storage.FileEntry, 0, len(sourceFiles))
-		for path, body := range sourceFiles {
-			// Source mode ships the file NAMES to consumers, and every
-			// consumer's extractor silently drops names it considers unsafe —
-			// the file would just never arrive downstream. Refuse to publish
-			// such an entry instead. Inline spec.files keys are the
-			// unvalidated door (fetched trees already passed a fetcher's own
-			// normalisation on the way in).
-			if !sources.SafeEntryName(path) {
-				return nil, "", fmt.Errorf("%w: %q (allowed: [A-Za-z0-9._/-] segments, no dot-prefixed segments, no traversal)", ErrUnsafeEntryName, path)
-			}
-			entries = append(entries, storage.FileEntry{Path: path, Content: []byte(body)})
-		}
-		return entries, sourceArchiveRevision(sourceFiles), nil
+		return sourceFiles, nil
 	case jaasv1.OutputRendered, "":
-		entries := []storage.FileEntry{{Path: "rendered.json", Content: []byte(rendered)}}
-		sum := sha256.Sum256([]byte(rendered))
-		return entries, "sha256:" + hex.EncodeToString(sum[:]), nil
+		return map[string]string{
+			kustomizationEntryName: renderedKustomization,
+			renderedEntryName:      rendered,
+		}, nil
 	default:
-		return nil, "", fmt.Errorf("publisher: unknown spec.output %q", snip.Spec.Output)
+		return nil, fmt.Errorf("publisher: unknown spec.output %q", output)
 	}
 }
 
-// sourceArchiveRevision hashes the source files deterministically so the
-// same input always produces the same revision.
-func sourceArchiveRevision(files map[string]string) string {
-	keys := make([]string, 0, len(files))
-	for k := range files {
+// artifactRevision returns the revision Publish stores the artifact under, so
+// the reconciler can build the keep-set before publishing.
+func artifactRevision(output, rendered string, sourceFiles map[string]string) (string, error) {
+	members, err := artifactMembers(output, rendered, sourceFiles)
+	if err != nil {
+		return "", err
+	}
+	return memberRevision(members), nil
+}
+
+// buildEntries turns the members of the snippet's Output mode into tarball
+// entries, together with the revision over those same members.
+func (p *Publisher) buildEntries(snip *jaasv1.JsonnetSnippet, rendered string, sourceFiles map[string]string) ([]storage.FileEntry, string, error) {
+	members, err := artifactMembers(snip.Spec.Output, rendered, sourceFiles)
+	if err != nil {
+		return nil, "", err
+	}
+	entries := make([]storage.FileEntry, 0, len(members))
+	for path, body := range members {
+		// Source mode ships the file NAMES to consumers, and every
+		// consumer's extractor silently drops names it considers unsafe —
+		// the file would just never arrive downstream. Refuse to publish
+		// such an entry instead. Inline spec.files keys are the
+		// unvalidated door (fetched trees already passed a fetcher's own
+		// normalisation on the way in).
+		if !sources.SafeEntryName(path) {
+			return nil, "", fmt.Errorf("%w: %q (allowed: [A-Za-z0-9._/-] segments, no dot-prefixed segments, no traversal)", ErrUnsafeEntryName, path)
+		}
+		entries = append(entries, storage.FileEntry{Path: path, Content: []byte(body)})
+	}
+	return entries, memberRevision(members), nil
+}
+
+// memberRevision hashes the path and content of every tarball member
+// deterministically, so the same members always produce the same revision and
+// any change to them produces a new one. The storage backends rely on the
+// latter: they skip the write for a revision they already hold.
+func memberRevision(members map[string]string) string {
+	keys := make([]string, 0, len(members))
+	for k := range members {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -277,7 +336,7 @@ func sourceArchiveRevision(files map[string]string) string {
 	for _, k := range keys {
 		h.Write([]byte(k))
 		h.Write([]byte{0})
-		h.Write([]byte(files[k]))
+		h.Write([]byte(members[k]))
 		h.Write([]byte{0})
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))

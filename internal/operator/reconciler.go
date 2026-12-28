@@ -7,8 +7,6 @@ package operator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -312,6 +310,12 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if err := r.Client.Update(ctx, &snip); err != nil {
 			return ctrl.Result{}, err
 		}
+		if apimeta.FindStatusCondition(snip.Status.Conditions, jaasv1.ConditionReady) == nil {
+			// The mark is advisory: the requeue below writes a verdict either way.
+			if err := r.markPending(ctx, &snip); err != nil {
+				logger.WarnContext(ctx, "Could not mark the snippet as pending", slog.Any("error", err))
+			}
+		}
 		// Adding a finalizer doesn't change metadata.generation, so the
 		// resulting Update event is dropped by the GenerationChangedPredicate
 		// on the For() watch — the next reconcile has to be requested
@@ -321,6 +325,25 @@ func (r *SnippetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	return r.reconcileSpec(ctx, logger, &snip)
+}
+
+// markPending writes Ready=Unknown/Pending on a snippet no reconcile has judged
+// yet. The Unknown status is what makes kstatus readers see the snippet as in
+// progress; without a Ready condition they read it as current. The mark leaves
+// status.observedGeneration and status.lastHandledReconcileAt alone, emits no
+// event and counts no reconcile outcome, since all of these report verdicts.
+func (r *SnippetReconciler) markPending(ctx context.Context, snip *jaasv1.JsonnetSnippet) error {
+	helper, err := fluxpatch.NewHelper(snip, r.Client)
+	if err != nil {
+		return err
+	}
+	fluxconditions.Set(snip, &metav1.Condition{
+		Type:    jaasv1.ConditionReady,
+		Status:  metav1.ConditionUnknown,
+		Reason:  ReasonPending,
+		Message: "the operator observed the snippet; its first reconcile has not completed",
+	})
+	return helper.Patch(ctx, snip, fluxpatch.WithOwnedConditions{Conditions: []string{jaasv1.ConditionReady}})
 }
 
 // reconcileDelete withdraws the published artifact and drops the finalizer.
@@ -587,6 +610,29 @@ func historyRevisions(history []jaasv1.RevisionEntry) []string {
 	return out
 }
 
+// pruneSuspended prunes a suspended snippet's stored revisions down to its
+// Status.History plus the revision its ExternalArtifact advertises. The
+// ExternalArtifact is read through the uncached APIReader, as the operator
+// itself: no tenant client exists on the suspend path.
+func (r *SnippetReconciler) pruneSuspended(ctx context.Context, logger *slog.Logger, snip *jaasv1.JsonnetSnippet) {
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	published, err := r.Publisher.PublishedRevision(ctx, reader, snip.Namespace, snip.Name)
+	if err != nil {
+		logger.WarnContext(ctx, "Suspended snippet GC prune skipped: published revision unreadable", slog.Any("error", err))
+		return
+	}
+	keep := historyRevisions(snip.Status.History)
+	if published != "" && !slices.Contains(keep, published) {
+		keep = append(keep, published)
+	}
+	if err := r.Publisher.PruneStored(ctx, snip.Namespace, snip.Name, keep); err != nil {
+		logger.WarnContext(ctx, "Suspended snippet GC prune failed", slog.Any("error", err))
+	}
+}
+
 // reconcileSpec runs the inline-files pipeline end-to-end and writes the
 // resulting status. Errors are converted to Ready=False/<reason> rather than
 // returned, so a failed reconcile does not requeue endlessly — the watch
@@ -617,11 +663,14 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		// isn't reclaimed until that next event; the leak is bounded (only
 		// revisions that existed at suspend time) because a suspended snippet
 		// produces no new revisions to expire.
+		//
+		// The keep-set also holds the revision the ExternalArtifact
+		// advertises: a suspend landing between Publish and markSynced
+		// leaves that revision out of Status.History while consumers
+		// already fetch it. When that revision cannot be read the prune
+		// is skipped rather than risk deleting a served tarball.
 		if r.Publisher != nil && len(snip.Status.History) > 0 {
-			keep := historyRevisions(snip.Status.History)
-			if err := r.Publisher.PruneStored(ctx, snip.Namespace, snip.Name, keep); err != nil {
-				logger.WarnContext(ctx, "Suspended snippet GC prune failed", slog.Any("error", err))
-			}
+			r.pruneSuspended(ctx, logger, snip)
 		}
 		return r.failReady(ctx, snip, ReasonSuspended,
 			"spec.suspend is true; pause until the operator unsets it")
@@ -841,7 +890,7 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 	}
 
 	// Build the keep-set the Publisher's Prune will retain: the
-	// rendered content's revision (computed eagerly here so we can
+	// revision about to be published (computed eagerly here so we can
 	// merge it with prior history) plus the most-recent (history-1)
 	// entries from Status.History, as full "<algo>:<hex>" revisions — the
 	// form the Backend addresses tarballs by. Derive it from the gate's
@@ -849,7 +898,10 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 	// disk set agrees with the history markSynced writes from the same
 	// fresh apiserver state — otherwise a kept revision's tarball could be
 	// pruned out from under a downstream consumer.
-	renderedRev := sha256ContentHash(rendered)
+	renderedRev, err := artifactRevision(snip.Spec.Output, rendered, files)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	keepRevisions := buildKeepRevisions(renderedRev, latest.Status.History, latest.Spec.History)
 
 	pr, err := r.tracedPublish(ctx, tenant, snip, rendered, files, keepRevisions)
@@ -883,15 +935,6 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		return ctrl.Result{}, err
 	}
 	return r.markSynced(ctx, snip, rendered, pr.Revision, pr.URL, len(files), judgedGen)
-}
-
-// sha256ContentHash returns the "sha256:<hex>" revision string the
-// Publisher would produce for rendered. Lives here so reconcileSpec can
-// compute the keep-set ahead of the actual Publish without re-running
-// the gzip pipeline.
-func sha256ContentHash(rendered string) string {
-	sum := sha256.Sum256([]byte(rendered))
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // buildKeepRevisions assembles the keep-set that pairs with the publish
@@ -1032,8 +1075,11 @@ func (r *SnippetReconciler) publish(ctx context.Context, tenant client.Client, s
 		// No publisher wired (tests, eval-only mode) — derive a revision
 		// locally so status.revision still moves forward, but leave URL
 		// empty since there's no on-disk artifact to point at.
-		sum := sha256.Sum256([]byte(rendered))
-		return PublishResult{Revision: "sha256:" + hex.EncodeToString(sum[:])}, nil
+		revision, err := artifactRevision(snip.Spec.Output, rendered, sourceFiles)
+		if err != nil {
+			return PublishResult{}, err
+		}
+		return PublishResult{Revision: revision}, nil
 	}
 	return r.Publisher.Publish(ctx, tenant, snip, rendered, sourceFiles, keepRevisions)
 }

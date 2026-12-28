@@ -111,7 +111,7 @@ to every install; the operator-mode rows apply only when `operator.enabled` is
 |---|---|---|---|
 | Jsonnet HTTP (`ports.http`, `8080`) | Callers of the `/jsonnet` endpoint, or an Ingress controller fronting the Service | always | Yes — or open when an Ingress fronts it |
 | Management probes (`ports.management`, `8081`) | The kubelet, dialing the readiness, liveness, and startup probes from the node IP | always | No — the node IP is not a pod, so it cannot be a `podSelector` |
-| Storage HTTP (`ports.storage`, `8082`) | The Flux consumers that dereference `ExternalArtifact` tarballs — kustomize-controller, helm-controller, and custom consumers such as stageset-controller | operator | Yes — by consumer namespace |
+| Storage HTTP (`ports.storage`, `8082`) | The Flux consumers that dereference `ExternalArtifact` tarballs — kustomize-controller and custom consumers such as stageset-controller | operator | Yes — by consumer namespace |
 | Webhook (`ports.webhook`, `9443`) | The kube-apiserver, dialing the validating admission webhook | operator + webhook | No — the apiserver is not a pod |
 | Metrics (`ports.metrics`, `8083`) | Prometheus scraping `/metrics` | operator + metrics | Yes — by the scraper's pod or namespace |
 

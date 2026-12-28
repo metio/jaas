@@ -443,6 +443,51 @@ func TestRun_EnableWebhookWithoutFluxIntegrationFailsWithExit2(t *testing.T) {
 	}
 }
 
+// webhookFlagMisuseArgs is an operator-mode command line whose kubeconfig does
+// not exist: a run that gets as far as loading it exits 1, so exit 2 proves the
+// flag check came first.
+func webhookFlagMisuseArgs(t *testing.T, extra ...string) []string {
+	t.Helper()
+	return append([]string{
+		"--enable-flux-integration",
+		"--enable-webhook",
+		"--webhook-cert-mode=self-signed",
+		"--kubeconfig=" + filepath.Join(t.TempDir(), "missing"),
+		"--storage-path=" + t.TempDir(),
+		"--storage-base-url=http://example.test/a",
+		"--metrics-bind-address=0",
+	}, extra...)
+}
+
+func TestRun_SelfSignedWithoutVWCName_ExitsTwoBeforeKubeconfig(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	sigs := make(chan os.Signal, 1)
+	withRestoredSlogDefault(t)
+	code := run(webhookFlagMisuseArgs(t), nil, &stdout, &stderr, sigs)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "--webhook-validating-config-name") {
+		t.Errorf("stderr = %q, want it to name --webhook-validating-config-name", stderr.String())
+	}
+}
+
+func TestRun_ShortWebhookCertValidity_ExitsTwoBeforeKubeconfig(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	sigs := make(chan os.Signal, 1)
+	withRestoredSlogDefault(t)
+	code := run(webhookFlagMisuseArgs(t,
+		"--webhook-validating-config-name=v",
+		"--webhook-cert-validity=30s",
+	), nil, &stdout, &stderr, sigs)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "--webhook-cert-validity") {
+		t.Errorf("stderr = %q, want it to name --webhook-cert-validity", stderr.String())
+	}
+}
+
 func withRestoredSlogDefault(t *testing.T) {
 	t.Helper()
 	prev := slog.Default()

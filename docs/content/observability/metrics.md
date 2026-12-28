@@ -35,7 +35,7 @@ controller-runtime's registry so they ride the same `/metrics` endpoint:
 |---|---|---|---|
 | `jaas_operator_available` | gauge | — | `1` once the manager's cache has synced and it is reconciling, `0` while it cannot start — an apiserver the pod cannot reach, a ClusterRole missing a verb, a CRD not installed. Renderer-mode processes never export it. See the [operator-unavailable runbook](/runbooks/operator-unavailable/). |
 | `jaas_operator_start_failures_total` | counter | — | Manager starts that failed or returned early. Read alongside the gauge: the gauge says the operator is down now, this separates one long outage from a manager that keeps dying and being restarted. |
-| `jaas_snippet_reconcile_total` | counter | `namespace`, `name`, `status`, `reason` | One bump per reconcile that touches the Ready condition. `status` is `True`/`False`; `reason` is the Reason constant from the snippet's condition. |
+| `jaas_snippet_reconcile_total` | counter | `namespace`, `name`, `status`, `reason` | One bump per reconcile that writes a verdict to the Ready condition; the `Pending` mark on a new snippet is not counted. `status` is `True`/`False`; `reason` is the Reason constant from the snippet's condition. |
 | `jaas_snippet_rendered_bytes` | histogram | `namespace`, `name` | Rendered artifact size, observed only on `Synced` reconciles. Buckets run 256 B…64 MiB. |
 | `jaas_snippet_rate_limited_total` | counter | `namespace`, `name` | Reconciles deferred by the per-snippet token bucket. Paired with the `RateLimited` Warning event. |
 | `jaas_snippet_eval_unavailable_total` | counter | `namespace`, `name` | Reconciles deferred because the global concurrent-eval cap was full. Paired with the `EvalUnavailable` Warning event. |

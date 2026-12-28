@@ -21,7 +21,7 @@ import (
 func TestPublisher_RejectsEntryOverConsumerCap(t *testing.T) {
 	p := newTestPublisher(t, nil)
 	c := newPublisherClient(t)
-	snip := sampleSnippet() // Output defaults to rendered: one rendered.json entry
+	snip := sampleSnippet() // Output defaults to rendered: the evaluated JSON is the rendered.json entry
 
 	huge := strings.Repeat("x", int(sources.DefaultMaxPerEntryBytes)+1)
 	_, err := p.Publish(context.Background(), c, snip, huge, nil, nil)

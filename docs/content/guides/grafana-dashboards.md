@@ -167,7 +167,7 @@ naming the library `grafana` would let you drop the field. `kind` is always
 ```shell
 kubectl --namespace default get jsonnetsnippet api-latency
 # NAME          READY   URL                                                                                         AGE
-# api-latency   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/api-latency/<sha256>.tar.gz  5s
+# api-latency   True    http://jaas-storage.jaas-system.svc.cluster.local:8082/default/api-latency/sha256-<hex>.tar.gz  5s
 ```
 
 If `READY` is `False`, describe the snippet — the Ready condition's `Reason` and

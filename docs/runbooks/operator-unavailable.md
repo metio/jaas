@@ -20,8 +20,8 @@ kubectl --namespace <jaas-ns> exec deploy/<release> -- \
 # {"status":"unavailable","reason":"create manager: setup SnippetReconciler: register watch indexes: failed to get server groups: Get \"https://10.24.64.1:443/api\": dial tcp 10.24.64.1:443: i/o timeout","since":"2026-09-24T09:14:02Z","attempts":7}
 ```
 
-- Every `JsonnetSnippet` stays at its last status; new ones stay
-  `Ready=Unknown`. Nothing reconciles.
+- Every `JsonnetSnippet` stays at its last status; new ones get no
+  `Ready` condition, so their `READY` column stays empty. Nothing reconciles.
 - `/jsonnet` evaluations still succeed, and the storage server still serves the
   tarballs published before the outage. Neither needs an apiserver.
 - The pod is `Running`, and `Ready` only if it had synced once before the

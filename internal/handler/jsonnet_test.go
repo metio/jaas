@@ -3118,3 +3118,124 @@ func TestErrorResponse_SuccessPath_ContentTypeUnchanged(t *testing.T) {
 		t.Errorf("Content-Type = %q, want %q", got, want)
 	}
 }
+
+// The route is registered on a real ServeMux and fetched with a
+// redirect-following client, because ServeMux cleans the request path before
+// the handler sees it.
+func TestJsonnetHandler_ServesSnippetAtCleanedPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	abs := filepath.Join(dir, "abs.jsonnet")
+	for name, source := range map[string]string{
+		"abs.jsonnet": `{ from: "abs" }`,
+		"rel.jsonnet": `{ from: "rel" }`,
+		"x.jsonnet":   `{ from: "x" }`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	absURL := filepath.ToSlash(abs)
+	if !strings.HasPrefix(absURL, "/") {
+		absURL = "/" + absURL
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(fmt.Sprintf("/%s/{snippet...}", "jsonnet"), JsonnetHandler(Config{
+		Snippets: []string{abs, "./rel.jsonnet", "x.jsonnet"},
+	}))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	tests := map[string]struct {
+		path       string
+		wantStatus int
+		wantFrom   string
+		wantCode   string
+	}{
+		"absolute path": {
+			path: "/jsonnet" + absURL, wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"absolute path after the endpoint's slash": {
+			path: "/jsonnet/" + absURL, wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"absolute path with an escaped leading slash": {
+			path: "/jsonnet/%2F" + strings.TrimPrefix(absURL, "/"), wantStatus: http.StatusOK, wantFrom: "abs",
+		},
+		"dot-relative path as configured": {
+			path: "/jsonnet/./rel.jsonnet", wantStatus: http.StatusOK, wantFrom: "rel",
+		},
+		"dot-relative path cleaned": {
+			path: "/jsonnet/rel.jsonnet", wantStatus: http.StatusOK, wantFrom: "rel",
+		},
+		"escaped parent segments are not cleaned": {
+			path: "/jsonnet/a/%2E%2E/x.jsonnet", wantStatus: http.StatusNotFound, wantCode: ErrCodeSnippetNotFound,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(server.URL + tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("GET %s: status = %d, want %d; body: %s", tt.path, resp.StatusCode, tt.wantStatus, body)
+			}
+			var got struct {
+				From string `json:"from"`
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatalf("GET %s: body is not JSON: %v; body: %s", tt.path, err, body)
+			}
+			if got.From != tt.wantFrom || got.Code != tt.wantCode {
+				t.Errorf("GET %s: from = %q, code = %q; want %q, %q", tt.path, got.From, got.Code, tt.wantFrom, tt.wantCode)
+			}
+		})
+	}
+}
+
+func TestResolveSnippet_NormalisedSnippetValues(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "hello"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hello", "main.jsonnet"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := map[string]struct {
+		request     string
+		snippets    []string
+		directories []string
+		want        string
+		wantOK      bool
+	}{
+		"absolute by route":        {request: "etc/jaas/a.jsonnet", snippets: []string{"/etc/jaas/a.jsonnet"}, want: "/etc/jaas/a.jsonnet", wantOK: true},
+		"absolute exact":           {request: "/etc/jaas/a.jsonnet", snippets: []string{"/etc/jaas/a.jsonnet"}, want: "/etc/jaas/a.jsonnet", wantOK: true},
+		"dot-relative by route":    {request: "rel.jsonnet", snippets: []string{"./rel.jsonnet"}, want: "./rel.jsonnet", wantOK: true},
+		"dot-relative exact":       {request: "./rel.jsonnet", snippets: []string{"./rel.jsonnet"}, want: "./rel.jsonnet", wantOK: true},
+		"double slash by route":    {request: "a/b.jsonnet", snippets: []string{"a//b.jsonnet"}, want: "a//b.jsonnet", wantOK: true},
+		"double slash exact":       {request: "a//b.jsonnet", snippets: []string{"a//b.jsonnet"}, want: "a//b.jsonnet", wantOK: true},
+		"inner parent by route":    {request: "y.jsonnet", snippets: []string{"./x/../y.jsonnet"}, want: "./x/../y.jsonnet", wantOK: true},
+		"inner parent exact":       {request: "./x/../y.jsonnet", snippets: []string{"./x/../y.jsonnet"}, want: "./x/../y.jsonnet", wantOK: true},
+		"leading parent exact":     {request: "../x.jsonnet", snippets: []string{"../x.jsonnet"}, want: "../x.jsonnet", wantOK: true},
+		"leading parent stripped":  {request: "x.jsonnet", snippets: []string{"../x.jsonnet"}},
+		"request is not cleaned":   {request: "a/../x.jsonnet", snippets: []string{"x.jsonnet"}},
+		"empty name matches no /":  {request: "", snippets: []string{"/"}},
+		"route wins over the dirs": {request: "hello", snippets: []string{"./hello"}, directories: []string{dir}, want: "./hello", wantOK: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, ok := resolveSnippet(tt.request, tt.snippets, tt.directories)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("resolveSnippet(%q, %q) = %q, %v; want %q, %v", tt.request, tt.snippets, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

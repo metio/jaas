@@ -103,6 +103,8 @@ type fakeS3 struct {
 	mu         sync.Mutex
 	bucket     string
 	objects    map[string][]byte
+	mtimes     map[string]time.Time // LastModified per object, stamped from now on every materialization
+	now        func() time.Time
 	writes     int                       // count of object materializations (direct PUT + multipart complete)
 	multiparts map[string]map[int][]byte // uploadID → partNumber → bytes
 	nextMPID   int
@@ -118,8 +120,30 @@ func newFakeS3(bucket string) *fakeS3 {
 	return &fakeS3{
 		bucket:     bucket,
 		objects:    map[string][]byte{},
+		mtimes:     map[string]time.Time{},
+		now:        time.Now,
 		multiparts: map[string]map[int][]byte{},
 	}
+}
+
+// setMtime ages a stored object, the counterpart of touchMtime for the
+// filesystem backend.
+func (f *fakeS3) setMtime(t *testing.T, key string, when time.Time) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.objects[key]; !ok {
+		t.Fatalf("setMtime: no object %q", key)
+	}
+	f.mtimes[key] = when
+}
+
+// has reports whether an object is stored under key.
+func (f *fakeS3) has(key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.objects[key]
+	return ok
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +201,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.objects[key] = body
+		f.mtimes[key] = f.now()
 		f.writes++
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
@@ -194,6 +219,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		body, ok := f.objects[key]
+		mtime := f.mtimes[key]
 		f.mu.Unlock()
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -201,20 +227,21 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-gzip")
-		w.Header().Set("Last-Modified", "Mon, 1 Jan 2024 00:00:00 GMT")
+		w.Header().Set("Last-Modified", mtime.UTC().Format(http.TimeFormat))
 		w.Header().Set("ETag", `"00000000000000000000000000000000"`)
 		w.Header().Set("Content-Length", itoa(len(body)))
 		w.Write(body)
 	case http.MethodHead:
 		f.mu.Lock()
 		body, ok := f.objects[key]
+		mtime := f.mtimes[key]
 		f.mu.Unlock()
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Length", itoa(len(body)))
-		w.Header().Set("Last-Modified", "Mon, 1 Jan 2024 00:00:00 GMT")
+		w.Header().Set("Last-Modified", mtime.UTC().Format(http.TimeFormat))
 		w.Header().Set("ETag", `"00000000000000000000000000000000"`)
 		w.WriteHeader(http.StatusOK)
 	case http.MethodDelete:
@@ -258,6 +285,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				assembled = append(assembled, parts[n]...)
 			}
 			f.objects[key] = assembled
+			f.mtimes[key] = f.now()
 			f.writes++
 			delete(f.multiparts, uploadID)
 			f.mu.Unlock()
@@ -304,7 +332,9 @@ func (f *fakeS3) serveList(w http.ResponseWriter, r *http.Request) {
 		buf.WriteString(xmlEscape(k))
 		buf.WriteString(`</Key><Size>`)
 		buf.WriteString(itoa(len(f.objects[k])))
-		buf.WriteString(`</Size></Contents>`)
+		buf.WriteString(`</Size><LastModified>`)
+		buf.WriteString(f.mtimes[k].UTC().Format("2006-01-02T15:04:05.000Z"))
+		buf.WriteString(`</LastModified></Contents>`)
 	}
 	buf.WriteString(`</ListBucketResult>`)
 	w.Header().Set("Content-Type", "application/xml")
@@ -1022,9 +1052,7 @@ func TestS3_Open_RoundTripAndNotFound(t *testing.T) {
 }
 
 // A revision is content-addressed, so re-Putting the same revision must NOT
-// re-upload: an extra PUT re-stamps the object's LastModified, which keeps
-// advancing the supersession boundary Prune's grace window anchors on so a
-// just-evicted revision would leak in the bucket forever. The second Put skips
+// re-upload: every reconcile would transfer the whole artifact again. The second Put skips
 // the upload (StatObject hit) and still returns the correct Result.
 func TestS3_Put_SameRevisionSkipsReupload(t *testing.T) {
 	b, fake, _ := newTestS3Backend(t, "")
@@ -1049,9 +1077,147 @@ func TestS3_Put_SameRevisionSkipsReupload(t *testing.T) {
 	afterSecond := fake.writes
 	fake.mu.Unlock()
 	if afterSecond != 1 {
-		t.Errorf("second Put re-uploaded an existing revision (writes = %d, want 1); LastModified is re-stamped and grace-window pruning breaks", afterSecond)
+		t.Errorf("second Put re-uploaded an existing revision (writes = %d, want 1)", afterSecond)
 	}
 	if second.DigestSHA256 != first.DigestSHA256 || second.SizeBytes != first.SizeBytes {
 		t.Errorf("skip-existing Result = (%s, %d), want (%s, %d)", second.DigestSHA256, second.SizeBytes, first.DigestSHA256, first.SizeBytes)
+	}
+}
+
+// putS3Revisions uploads each revision with its name as content.
+func putS3Revisions(t *testing.T, b *S3Backend, revs ...string) {
+	t.Helper()
+	for _, rev := range revs {
+		if _, err := b.Put(context.Background(), "ns", "n", rev, []FileEntry{{Path: "f", Content: []byte(rev)}}); err != nil {
+			t.Fatalf("Put %s: %v", rev, err)
+		}
+	}
+}
+
+// newClockedS3Backend returns a backend and fake server that share one
+// steppable clock, so server-assigned LastModified values and the operator's
+// grace comparison agree.
+func newClockedS3Backend(t *testing.T) (*S3Backend, *fakeS3, *time.Time) {
+	t.Helper()
+	b, fake, _ := newTestS3Backend(t, "")
+	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	fake.now = func() time.Time { return now }
+	return b, fake, &now
+}
+
+// Reverting to a still-stored revision skips the upload, and the revision it
+// displaces keeps its whole grace window, measured from the revert.
+func TestS3_Put_RevertDoesNotPruneDisplacedWithinGrace(t *testing.T) {
+	b, fake, now := newClockedS3Backend(t)
+	ctx := context.Background()
+	const grace = 5 * time.Minute
+	putS3Revisions(t, b, "a", "b")
+	fake.setMtime(t, "ns/n/a.tar.gz", now.Add(-time.Hour))
+	fake.setMtime(t, "ns/n/b.tar.gz", now.Add(-10*time.Minute))
+
+	putS3Revisions(t, b, "a")
+	if err := b.Prune(ctx, "ns", "n", []string{"a"}, grace); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if !fake.has("ns/n/b.tar.gz") {
+		t.Fatal("displaced revision b was pruned inside its grace window on a revert")
+	}
+
+	*now = now.Add(grace)
+	if err := b.Prune(ctx, "ns", "n", []string{"a"}, grace); err != nil {
+		t.Fatalf("Prune past grace: %v", err)
+	}
+	if fake.has("ns/n/b.tar.gz") {
+		t.Error("displaced revision b is still stored past its grace window")
+	}
+	if !fake.has("ns/n/a.tar.gz") {
+		t.Error("kept revision a was removed")
+	}
+}
+
+// With more than one revision retained, the evicted one stopped being the
+// newest long ago; its grace window still starts at the eviction.
+func TestS3_Prune_GraceStartsAtKeepSetEviction(t *testing.T) {
+	b, fake, now := newClockedS3Backend(t)
+	ctx := context.Background()
+	const grace = 5 * time.Minute
+	putS3Revisions(t, b, "a1", "a2", "a3")
+	fake.setMtime(t, "ns/n/a1.tar.gz", now.Add(-60*time.Minute))
+	fake.setMtime(t, "ns/n/a2.tar.gz", now.Add(-40*time.Minute))
+	fake.setMtime(t, "ns/n/a3.tar.gz", now.Add(-1*time.Minute))
+
+	if err := b.Prune(ctx, "ns", "n", []string{"a3", "a2"}, grace); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if !fake.has("ns/n/a1.tar.gz") {
+		t.Fatal("a1 was pruned by the pass that evicted it")
+	}
+
+	*now = now.Add(grace)
+	if err := b.Prune(ctx, "ns", "n", []string{"a3", "a2"}, grace); err != nil {
+		t.Fatalf("Prune past grace: %v", err)
+	}
+	for key, want := range map[string]bool{
+		"ns/n/a1.tar.gz":         false,
+		"ns/n/a1.tar.gz.evicted": false,
+		"ns/n/a2.tar.gz":         true,
+		"ns/n/a3.tar.gz":         true,
+	} {
+		if got := fake.has(key); got != want {
+			t.Errorf("%s stored = %v, want %v", key, got, want)
+		}
+	}
+}
+
+// Deleting a snippet takes the eviction markers along with the tarballs.
+func TestS3_Delete_RemovesEvictedMarkers(t *testing.T) {
+	b, fake, _ := newClockedS3Backend(t)
+	ctx := context.Background()
+	putS3Revisions(t, b, "a", "b")
+	if err := b.Prune(ctx, "ns", "n", []string{"b"}, time.Hour); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	if !fake.has("ns/n/a.tar.gz.evicted") {
+		t.Fatal("evicted revision a has no marker")
+	}
+	if err := b.Delete(ctx, "ns", "n"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.objects) != 0 {
+		t.Errorf("Delete left %d objects behind", len(fake.objects))
+	}
+}
+
+func TestS3_HTTPHandler_DoesNotServeEvictedMarker(t *testing.T) {
+	b, _, _ := newClockedS3Backend(t)
+	putS3Revisions(t, b, "a", "b")
+	if err := b.Prune(context.Background(), "ns", "n", []string{"b"}, time.Hour); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	for path, want := range map[string]int{
+		"/ns/n/a.tar.gz":         http.StatusOK,
+		"/ns/n/a.tar.gz.evicted": http.StatusNotFound,
+	} {
+		rec := httptest.NewRecorder()
+		b.HTTPHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		if rec.Code != want {
+			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
+// A marker upload that fails surfaces as an error and leaves the tarball.
+func TestS3_Prune_MarkFailurePropagates(t *testing.T) {
+	b, fake, _ := newClockedS3Backend(t)
+	putS3Revisions(t, b, "a", "b")
+	fake.failPut = "denied"
+	if err := b.Prune(context.Background(), "ns", "n", []string{"b"}, time.Hour); err == nil {
+		t.Error("Prune must surface a failed marker upload")
+	}
+	if !fake.has("ns/n/a.tar.gz") {
+		t.Error("revision a was removed although its eviction could not be recorded")
 	}
 }

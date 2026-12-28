@@ -70,7 +70,8 @@ Then layer options on, in roughly this order of need:
   the library's name); the snippet imports it as `import '<importPath>/file'`.
 - **`spec.tlas`** / **`spec.externalVariables`** — top-level arguments and
   `std.extVar` seeds at render time.
-- **`spec.output`** — `rendered` (default; the artifact carries evaluated JSON) or
+- **`spec.output`** — `rendered` (default; the artifact carries the evaluated JSON as
+  `rendered.json` plus a `kustomization.yaml` listing it) or
   `source` (the artifact carries the raw `.jsonnet`/`.libsonnet`, for a downstream
   snippet to re-evaluate).
 - **`spec.entryFile`** — the file evaluated (default `main.jsonnet`); point each

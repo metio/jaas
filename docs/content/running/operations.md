@@ -64,12 +64,13 @@ Full storage backend configuration is in [Storage and HA](/operator/storage-and-
 
 ### GC grace window (`--artifact-gc-grace`, default `5m`)
 
-When a snippet is re-rendered, the superseded revision drops out of the keep-set
-but remains fetchable for `--artifact-gc-grace` after supersession. This closes
-the pin→fetch race in which a Flux consumer reads `status.artifact.url` a moment
-before the operator GC-prunes the old tarball. The window survives operator
-restarts — supersession time is derived from on-disk storage metadata, not from
-in-memory state.
+A revision that drops out of the keep-set, for example because the snippet was
+re-rendered or `spec.history` was lowered, remains fetchable for
+`--artifact-gc-grace` from that moment. This closes the pin→fetch race in which a
+Flux consumer reads `status.artifact.url` a moment before the operator GC-prunes
+the old tarball. The window survives operator restarts: its start is the timestamp
+of an empty `sha256-<hex>.tar.gz.evicted` marker stored next to the tarball, on
+disk or in the bucket.
 
 Set `0` to restore eager pruning (one revision at a time, matching stock Flux
 source-controller semantics). Tune lower when storage capacity is tight and all
@@ -85,8 +86,8 @@ window — it is explicit operator intent, not a race-protection mechanism.
 ### Orphaned `.tmp` sweep (`--storage-sweep-interval`, `--storage-sweep-max-tmp-age`)
 
 A `Put` that dies between writing the tempfile and the atomic rename leaves a
-`<rev>.tar.gz.tmp` residue. The sweep goroutine runs on a ticker (default every
-`10m`) and removes `.tmp` files older than `--storage-sweep-max-tmp-age`
+`sha256-<hex>.tar.gz.tmp` residue. The sweep goroutine runs on a ticker
+(default every `10m`) and removes `.tmp` files older than `--storage-sweep-max-tmp-age`
 (default `30m`). The age floor ensures live writers are never raced.
 
 Set `--storage-sweep-interval 0` to disable the sweep entirely. The
@@ -188,9 +189,9 @@ Key signals to watch:
   [Degraded operator](#degraded-operator).
 - `jaas_storage_sweep_failures_total` — non-zero means the sweep goroutine is
   erroring; investigate storage backend health.
-- `jaas_snippet_reconcile_total{status!="Synced"}` — elevated rate means
-  snippets are failing to render; cross-reference with the `reason` label and
-  the relevant runbook.
+- `jaas_snippet_reconcile_total{status="False",reason!~"Suspended|Pending"}` —
+  elevated rate means snippets are failing to render; cross-reference with
+  the `reason` label and the relevant runbook.
 - `JaaSControllerWorkqueueDepthHigh` PrometheusRule alert — workqueue is backing
   up; the operator cannot keep up with the reconcile rate.
 - `/ready` probe on the management port (default `8081`) — `503` after startup
