@@ -607,6 +607,15 @@ func run(args, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) in
 
 	drainBeforeShutdown(sigs, state, *f.ShutdownDelay, slog.Default())
 
+	// Cancel the operator's context before the HTTP servers drain, so the
+	// manager releases its leader-election lease and stops while they do: a slow
+	// HTTP client can then neither hold the lease nor push the operator's stop
+	// past the kubelet's grace period. It waits for the drain delay because the
+	// admission webhook runs inside the manager and is reached through the pod's
+	// Service endpoints, like the HTTP servers. Nothing the HTTP servers still
+	// serve depends on this context.
+	cancel()
+
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
@@ -637,15 +646,11 @@ func run(args, env []string, stdout, stderr io.Writer, sigs <-chan os.Signal) in
 		}
 	}
 
-	// Cancel the operator's context so mgr.Start returns and the sweep +
-	// renewer goroutines drain. The deferred cancel above would do the
-	// same, but only after run() returns — cancelling here keeps the
-	// graceful-shutdown window predictable. All three were signalled
-	// together and drain concurrently, so one shared 30s window covers
-	// the set. Awaiting the sweep before run() returns matters: the
-	// deferred opStore.Close() must not run while a sweep walk is in
-	// flight, or it would pull the *os.Root out from under it.
-	cancel()
+	// The operator, the sweep and the cert renewer were signalled together
+	// before the HTTP shutdowns and drain concurrently, so one shared window
+	// covers the set. Awaiting the sweep before run() returns matters: the
+	// deferred opStore.Close() must not run while a sweep walk is in flight, or
+	// it would pull the *os.Root out from under it.
 	if !awaitGoroutines(ctx, operatorAwaitTimeout, map[string]<-chan struct{}{
 		"operator":             operatorDone,
 		"storage sweep":        sweepDone,
@@ -784,12 +789,31 @@ func loadKubeconfig(path string) (*rest.Config, error) {
 // severs those streams mid-session. The server therefore bounds only the
 // request HEADERS (the slowloris guard) and leaves the bodies to the
 // protocol's own lifecycle.
+//
+// Shutdown waits for active requests without cancelling them. A tool call ends
+// by itself and gets the shutdown window to deliver its result, but the GET
+// stream lasts as long as its client stays connected, so one idle client would
+// hold Shutdown until its deadline. The contexts of GET requests are therefore
+// cancelled when Shutdown starts. POST requests keep theirs: the SDK detaches a
+// running tool call from its request context, so cancelling one would drop the
+// result without stopping the tool.
 func newMCPHTTPServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{
+	stopping, stop := context.WithCancel(context.Background())
+	srv := &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: 10 * time.Second,
-		Handler:           handler,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+				defer context.AfterFunc(stopping, cancel)()
+				r = r.WithContext(ctx)
+			}
+			handler.ServeHTTP(w, r)
+		}),
 	}
+	srv.RegisterOnShutdown(stop)
+	return srv
 }
 
 // newStorageBackend selects and constructs the operator's artifact store from

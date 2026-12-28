@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -27,8 +28,10 @@ import (
 	"time"
 
 	"github.com/metio/jaas/internal/handler"
+	"github.com/metio/jaas/internal/mcp"
 	"github.com/metio/jaas/internal/operator"
 	"github.com/metio/jaas/internal/storage"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"k8s.io/client-go/rest"
 )
 
@@ -1928,5 +1931,146 @@ func TestNewMCPHTTPServer_BoundsOnlyHeaderRead(t *testing.T) {
 	}
 	if srv.Addr != ":8084" {
 		t.Errorf("Addr = %q", srv.Addr)
+	}
+}
+
+const mcpTestProtocolVersion = "2025-06-18"
+
+// serveMCP serves handler through newMCPHTTPServer on a loopback port.
+func serveMCP(t *testing.T, handler http.Handler) (srv *http.Server, url string) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv = newMCPHTTPServer(listener.Addr().String(), handler)
+	go func() { _ = srv.Serve(listener) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv, "http://" + listener.Addr().String() + "/"
+}
+
+// mcpRequest sends one streamable-HTTP request, bound to session unless that is
+// empty, and closes the response body when the test ends.
+func mcpRequest(t *testing.T, client *http.Client, method, url, session, body string, wantStatus int) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build %s request: %v", method, err)
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if session != "" {
+		req.Header.Set("Mcp-Session-Id", session)
+		req.Header.Set("Mcp-Protocol-Version", mcpTestProtocolVersion)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, url, err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("%s %s: status = %d, want %d", method, url, resp.StatusCode, wantStatus)
+	}
+	return resp
+}
+
+// openMCPStream initializes an MCP session at url and opens its standalone SSE
+// stream, returning once the server is holding the stream open. The returned
+// reader is positioned after the stream's first line.
+func openMCPStream(t *testing.T, client *http.Client, url string) (session string, stream io.Reader) {
+	t.Helper()
+	post := func(session, body string, wantStatus int) http.Header {
+		t.Helper()
+		resp := mcpRequest(t, client, http.MethodPost, url, session, body, wantStatus)
+		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+			t.Fatalf("read POST response: %v", err)
+		}
+		return resp.Header
+	}
+
+	header := post("", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+mcpTestProtocolVersion+
+		`","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}`, http.StatusOK)
+	session = header.Get("Mcp-Session-Id")
+	if session == "" {
+		t.Fatal("initialize response carries no Mcp-Session-Id")
+	}
+	post(session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, http.StatusAccepted)
+
+	reader := bufio.NewReader(mcpRequest(t, client, http.MethodGet, url, session, "", http.StatusOK).Body)
+	// The SDK flushes a comment line once the stream is acquired, so reading it
+	// proves the handler is parked on the stream.
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read first stream line: %v", err)
+	}
+	if !strings.HasPrefix(line, ":") {
+		t.Fatalf("first stream line = %q, want an SSE comment", line)
+	}
+	return session, reader
+}
+
+// A connected MCP client keeps an SSE stream open for the whole session, and
+// http.Server.Shutdown waits for active requests without cancelling them, so
+// the server has to end the stream itself.
+func TestNewMCPHTTPServer_ShutdownEndsOpenStream(t *testing.T) {
+	srv, url := serveMCP(t, mcp.NewHTTPHandler(mcp.Config{Version: "test", Logger: discardLogger()}))
+
+	// Shutdown waits 5s on a connection that never sent a request, and a client
+	// transport may leave such a spare dial behind. A dedicated transport whose
+	// idle connections are closed first keeps the bound below meaningful.
+	transport := &http.Transport{}
+	openMCPStream(t, &http.Client{Transport: transport}, url)
+	transport.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown with an open MCP stream: %v", err)
+	}
+}
+
+// A tool call that is running when Shutdown starts still delivers its result:
+// the tool here returns only after the standing stream has ended.
+func TestNewMCPHTTPServer_ShutdownDeliversRunningToolCall(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	server := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{Name: "gated"}, func(context.Context, *mcpsdk.CallToolRequest, struct{}) (*mcpsdk.CallToolResult, any, error) {
+		close(started)
+		<-release
+		return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "gated-result"}}}, nil, nil
+	})
+	srv, url := serveMCP(t, mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return server }, nil))
+	client := &http.Client{Transport: &http.Transport{}}
+	session, stream := openMCPStream(t, client, url)
+
+	go func() {
+		_, _ = io.Copy(io.Discard, stream)
+		// Leaves a server that cancels every request time to drop the call too.
+		time.Sleep(200 * time.Millisecond)
+		close(release)
+	}()
+	shutdown := make(chan error, 1)
+	go func() {
+		<-started
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		shutdown <- srv.Shutdown(ctx)
+		// Ends the stream, and with it the tool, when Shutdown did not.
+		_ = srv.Close()
+	}()
+
+	resp := mcpRequest(t, client, http.MethodPost, url, session,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"gated","arguments":{}}}`, http.StatusOK)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read tool call response: %v", err)
+	}
+	if !strings.Contains(string(body), "gated-result") {
+		t.Errorf("tool call response = %q, want the tool's result", body)
+	}
+	if err := <-shutdown; err != nil {
+		t.Errorf("Shutdown with a tool call running: %v", err)
 	}
 }

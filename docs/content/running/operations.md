@@ -18,9 +18,12 @@ dropping in-flight requests:
 2. JaaS waits for `--shutdown-delay` (default `5s`) before closing its
    listeners. This window lets the endpoint propagation complete so no new
    traffic arrives after the server closes.
-3. After the delay, the servers shut down gracefully with a 30-second
-   `context.WithTimeout`. The operator goroutine is also cancelled and awaited
-   within the same 30-second window.
+3. After the delay, the operator is told to stop, so it releases the
+   leader-election lease while the servers drain. The servers finish their
+   in-flight requests within a 30-second window. Open
+   [MCP](/integrations/mcp-server/) streams end at this point instead of holding
+   that window open; tool calls still running finish within it like any other
+   request.
 
 The distroless runtime image has no `sleep` binary, so the drain delay is
 implemented in the binary rather than via a `preStop` hook. A second
