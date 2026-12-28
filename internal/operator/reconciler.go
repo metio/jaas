@@ -610,6 +610,29 @@ func historyRevisions(history []jaasv1.RevisionEntry) []string {
 	return out
 }
 
+// pruneSuspended prunes a suspended snippet's stored revisions down to its
+// Status.History plus the revision its ExternalArtifact advertises. The
+// ExternalArtifact is read through the uncached APIReader, as the operator
+// itself: no tenant client exists on the suspend path.
+func (r *SnippetReconciler) pruneSuspended(ctx context.Context, logger *slog.Logger, snip *jaasv1.JsonnetSnippet) {
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	published, err := r.Publisher.PublishedRevision(ctx, reader, snip.Namespace, snip.Name)
+	if err != nil {
+		logger.WarnContext(ctx, "Suspended snippet GC prune skipped: published revision unreadable", slog.Any("error", err))
+		return
+	}
+	keep := historyRevisions(snip.Status.History)
+	if published != "" && !slices.Contains(keep, published) {
+		keep = append(keep, published)
+	}
+	if err := r.Publisher.PruneStored(ctx, snip.Namespace, snip.Name, keep); err != nil {
+		logger.WarnContext(ctx, "Suspended snippet GC prune failed", slog.Any("error", err))
+	}
+}
+
 // reconcileSpec runs the inline-files pipeline end-to-end and writes the
 // resulting status. Errors are converted to Ready=False/<reason> rather than
 // returned, so a failed reconcile does not requeue endlessly — the watch
@@ -640,11 +663,14 @@ func (r *SnippetReconciler) reconcileSpec(ctx context.Context, logger *slog.Logg
 		// isn't reclaimed until that next event; the leak is bounded (only
 		// revisions that existed at suspend time) because a suspended snippet
 		// produces no new revisions to expire.
+		//
+		// The keep-set also holds the revision the ExternalArtifact
+		// advertises: a suspend landing between Publish and markSynced
+		// leaves that revision out of Status.History while consumers
+		// already fetch it. When that revision cannot be read the prune
+		// is skipped rather than risk deleting a served tarball.
 		if r.Publisher != nil && len(snip.Status.History) > 0 {
-			keep := historyRevisions(snip.Status.History)
-			if err := r.Publisher.PruneStored(ctx, snip.Namespace, snip.Name, keep); err != nil {
-				logger.WarnContext(ctx, "Suspended snippet GC prune failed", slog.Any("error", err))
-			}
+			r.pruneSuspended(ctx, logger, snip)
 		}
 		return r.failReady(ctx, snip, ReasonSuspended,
 			"spec.suspend is true; pause until the operator unsets it")
