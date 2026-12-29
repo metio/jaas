@@ -3031,8 +3031,8 @@ func TestErrorResponse_AllPaths_ConformToContract(t *testing.T) {
 	}
 }
 
-// Constant freeze: wire-level identifiers callers match on.
-// Renaming a constant value is a breaking change — fix the consumer first.
+// Constant freeze: the codes are part of the published HTTP contract and any
+// client may match on them, so changing a value is a breaking change.
 func TestErrorResponse_StableCodeValues(t *testing.T) {
 	want := map[string]string{
 		"ErrCodeMethodNotAllowed":      "method_not_allowed",
@@ -3050,7 +3050,7 @@ func TestErrorResponse_StableCodeValues(t *testing.T) {
 	}
 	for k, v := range want {
 		if got[k] != v {
-			t.Errorf("%s = %q, want %q (do not change without a major bump)", k, got[k], v)
+			t.Errorf("%s = %q, want %q (published HTTP contract; changing it breaks clients)", k, got[k], v)
 		}
 	}
 }

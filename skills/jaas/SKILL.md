@@ -109,9 +109,9 @@ curl 'http://127.0.0.1:8080/jsonnet/example1?env=prod'
 
 Top-level arguments are query parameters (repeat a key for a list). External
 variables come from `JAAS_EXT_VAR_<name>` environment variables (or `-ext-var`).
-Non-2xx responses carry a JSON body with a stable `error` code
-(`snippet_not_found`, `evaluation_failed`, `evaluation_timeout`,
-`evaluation_unavailable`, `method_not_allowed`).
+Non-2xx responses carry an `application/problem+json` body whose `code` member
+is a stable identifier (`snippet_not_found`, `evaluation_failed`,
+`evaluation_timeout`, `evaluation_unavailable`, `method_not_allowed`).
 
 ## Debugging a snippet
 

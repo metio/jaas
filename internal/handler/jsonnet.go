@@ -30,9 +30,9 @@ const extVarPrefix = "JAAS_EXT_VAR_"
 
 // Stable machine-readable identifiers for the error bodies returned on non-2xx
 // responses. They surface as the `code` extension member of the RFC 9457
-// problem+json body and are part of the HTTP contract — programmatic callers
-// (e.g. the flux-jaas-controller bridge) match on these. Adding a new code is
-// a backwards-compatible change; renaming or removing one is not.
+// problem+json body and are part of the published HTTP contract, so any client
+// of the endpoint may match on them. Adding a new code is a
+// backwards-compatible change; renaming or removing one is not.
 const (
 	ErrCodeMethodNotAllowed      = "method_not_allowed"
 	ErrCodeSnippetNotFound       = "snippet_not_found"

@@ -33,8 +33,8 @@ This is a compact cheat-sheet.
 - `GET /<jsonnet-endpoint>/<snippet>` → evaluated JSON (endpoint default `jsonnet`)
 - TLAs via query string (`?a=1`; repeat a key for a list); external variables via
   `JAAS_EXT_VAR_<name>` env or `-ext-var KEY=VALUE`
-- Stable error codes (JSON body, field `error`): `method_not_allowed` (405),
-  `snippet_not_found` (404), `evaluation_timeout` (504),
+- Stable error codes (`application/problem+json` body, member `code`):
+  `method_not_allowed` (405), `snippet_not_found` (404), `evaluation_timeout` (504),
   `evaluation_unavailable` (503), `evaluation_failed` (400)
 
 ## Gotchas

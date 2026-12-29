@@ -12,7 +12,19 @@ One or more of:
 
 - `JaaSEvalSaturation` is firing — `jaas_eval_in_flight / jaas_eval_max_concurrent` has been above the threshold (default `0.9`) for the alert window.
 - `JaaSEvalRejected` is firing — `rate(jaas_eval_unavailable_total[5m])` has been above the threshold.
-- HTTP clients see `503 Service Unavailable` with body `{"error": "evaluation_unavailable", "message": "concurrent-eval cap is full; retry after backoff"}`.
+- HTTP clients see `503 Service Unavailable` with an [`application/problem+json` body](/rendering/rendering-endpoint/#error-contract):
+
+  ```json
+  {
+    "type": "https://jaas.projects.metio.wtf/errors/evaluation_unavailable",
+    "title": "Evaluation unavailable",
+    "status": 503,
+    "detail": "concurrent-eval cap is full; retry after backoff",
+    "code": "evaluation_unavailable",
+    "snippet": "example1"
+  }
+  ```
+
 - `kubectl describe jsonnetsnippet` shows recurring `Warning EvalUnavailable` events with message `reconcile deferred for 1s by --max-concurrent-evals`. The Ready condition is untouched — backpressure is not failure.
 - `jaas_eval_outstanding_timed_out` is also elevated — confirms the runaway-snippet diagnosis: orphaned evals are pinning slots while their parents have already given up.
 
