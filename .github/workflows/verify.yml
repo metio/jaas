@@ -14,7 +14,12 @@ jobs:
     # gosec, gofumpt, govulncheck, arch-go) shared across the metio Go repos. The
     # detect job auto-enables envtest and arch-go from this repo's files. Named
     # "Golang" so its checks read "Golang / test", "Golang / lint", …
+    #
+    # It runs once per change, in the merge group: on a pull request this job is
+    # skipped, which Verify counts as passed, because the change already passed
+    # the full local gate before it was pushed.
     name: Golang
+    if: github.event_name == 'merge_group'
     uses: metio/ci/.github/workflows/golang.yml@4606236fd6c0f96ed935768cdac76498c02f8c4e # 2026.12.7081219
   lint:
     runs-on: ubuntu-latest

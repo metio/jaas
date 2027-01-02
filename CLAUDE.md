@@ -284,7 +284,7 @@ The repo is REUSE-compliant (0BSD). Every source file carries an SPDX header. `R
 
 ## CI
 
-`.github/workflows/verify.yml` is the PR gate. It fans out into one job per concern so a failure points straight at the offending gate, and CI installs each tool fresh via `go run <tool>@latest` (the dev shell pre-installs the same tools in `dev/Containerfile`, so local and CI runs agree):
+`.github/workflows/verify.yml` is the PR gate. The `go` job (the reusable `golang.yml`) runs only on `merge_group`; on a pull request it is skipped, which `Verify` counts as passed, so run the full Go gate locally before pushing. The workflow fans out into one job per concern so a failure points straight at the offending gate, and CI installs each tool fresh via `go run <tool>@latest` (the dev shell pre-installs the same tools in `dev/Containerfile`, so local and CI runs agree):
 
 - `test` — `go build ./...` then `go test -v -race -shuffle=on -coverprofile=cover.out ./...` (race detector + randomized order; envtest tests skip in CI without `KUBEBUILDER_ASSETS`).
 - `lint-go` — `go vet ./...`, `staticcheck ./...` (`staticcheck.conf`, `checks=all`), `gosec ./...`, and a `gofumpt -l .` check that fails on any non-empty output.
