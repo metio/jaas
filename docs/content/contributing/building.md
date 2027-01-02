@@ -100,6 +100,12 @@ so the startup cost is paid once. Each test `t.Skip`s when `KUBEBUILDER_ASSETS`
 is unset — there is no build tag. The development shell exports it, so these
 tests run by default; on a host without the assets they silently skip.
 
+The `internal/testenv` package starts `envtest` for every test. Next to each
+control plane it runs a small guard process, which needs `sh` and `ps`. The guard
+ends `etcd` and `kube-apiserver` and deletes their files as soon as the test
+process is gone, so an interrupted, killed, or timed-out run leaves nothing
+running. New tests call `testenv.Start` instead of using `envtest` directly.
+
 The envtest harness sets `Config.SkipImpersonation` (the only place that setting
 is allowed) and defaults `MetricsBindAddress` to `"0"` so parallel test cases do
 not fight over the metrics port.

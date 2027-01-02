@@ -18,17 +18,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/metio/jaas/internal/testenv"
 )
 
-// sharedEnv is started once per test binary via testMainSetup and torn down by
-// testMainTeardown. Individual tests obtain the *rest.Config via envtestConfig.
+// The shared control plane is launched once per test binary and stopped by
+// testenv.Main. Individual tests obtain its *rest.Config via envtestConfig.
 //
-// Setup is lazy and idempotent: any envtest-tagged test that calls
-// envtestConfig triggers TestMain logic via sync.Once, which keeps the cost
-// off the happy path when envtest tests aren't selected (-run).
+// The launch is lazy: the first test that calls envtestConfig triggers it via
+// sync.Once, which keeps the cost off runs that select no envtest test (-run).
 var (
-	sharedEnv     *envtest.Environment
 	sharedRestCfg *rest.Config
 	sharedEnvErr  error
 	sharedEnvOnce sync.Once
@@ -57,21 +56,18 @@ func startSharedEnv() {
 		sharedEnvErr = err
 		return
 	}
-	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{crdDir},
-		ErrorIfCRDPathMissing: true,
+	cp, err := testenv.Launch(testenv.Options{
+		CRDDirectoryPaths: []string{crdDir},
 		CRDs: []*apiextv1.CustomResourceDefinition{
 			externalArtifactStubCRD(),
 			fluxSourceStubCRD("GitRepository", "gitrepositories", "GitRepositoryList"),
 		},
-	}
-	cfg, err := env.Start()
+	})
 	if err != nil {
 		sharedEnvErr = fmt.Errorf("envtest start: %w", err)
 		return
 	}
-	sharedEnv = env
-	sharedRestCfg = cfg
+	sharedRestCfg = cp.Config
 }
 
 // resolveCRDDir walks up from the test's own source file to locate the
@@ -177,19 +173,6 @@ func fluxSourceStubCRD(kind, plural, listKind string) *apiextv1.CustomResourceDe
 	}
 }
 
-// teardownSharedEnv is wired up via TestMain so the apiserver+etcd shut down
-// cleanly even when individual tests fail.
-func teardownSharedEnv() {
-	if sharedEnv == nil {
-		return
-	}
-	_ = sharedEnv.Stop()
-	sharedEnv = nil
-	sharedRestCfg = nil
-}
-
 func TestMain(m *testing.M) {
-	code := m.Run()
-	teardownSharedEnv()
-	os.Exit(code)
+	os.Exit(testenv.Main(m))
 }

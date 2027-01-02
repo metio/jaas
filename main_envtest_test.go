@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"github.com/metio/jaas/internal/testenv"
 )
 
 // syncBuffer is a bytes.Buffer safe for concurrent Write and String. A test that
@@ -51,30 +51,9 @@ func (b *syncBuffer) String() string {
 // test can pass the file path to `run` via -kubeconfig.
 func envtestMainSetup(t *testing.T) (kubeconfigPath string) {
 	t.Helper()
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available (set KUBEBUILDER_ASSETS or run inside the dev shell)")
-	}
-	crdDir := mainCRDDir(t)
-
-	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{crdDir},
-		ErrorIfCRDPathMissing: true,
-	}
-	if _, err := env.Start(); err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
-
-	user, err := env.AddUser(envtest.User{Name: "admin", Groups: []string{"system:masters"}}, nil)
-	if err != nil {
-		t.Fatalf("envtest AddUser: %v", err)
-	}
-	bytes, err := user.KubeConfig()
-	if err != nil {
-		t.Fatalf("envtest KubeConfig: %v", err)
-	}
+	cp := testenv.Start(t, testenv.Options{CRDDirectoryPaths: []string{mainCRDDir(t)}})
 	path := filepath.Join(t.TempDir(), "kubeconfig")
-	if err := os.WriteFile(path, bytes, 0o600); err != nil {
+	if err := os.WriteFile(path, cp.KubeConfig, 0o600); err != nil {
 		t.Fatalf("write kubeconfig: %v", err)
 	}
 	return path

@@ -19,9 +19,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	jaasv1 "github.com/metio/jaas/api/v1"
+	"github.com/metio/jaas/internal/testenv"
 )
 
 // TestEnvtest_Webhook_AdmissionRejectsExtVarConflict spins up a one-off
@@ -29,10 +29,6 @@ import (
 // manager with the validator. Subtests share that setup to keep the test
 // cheap.
 func TestEnvtest_Webhook_AdmissionRejectsExtVarConflict(t *testing.T) {
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available")
-	}
-
 	crdDir, err := resolveCRDDir()
 	if err != nil {
 		t.Fatalf("resolve CRD dir: %v", err)
@@ -71,28 +67,22 @@ func TestEnvtest_Webhook_AdmissionRejectsExtVarConflict(t *testing.T) {
 		},
 	}
 
-	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{crdDir},
-		ErrorIfCRDPathMissing: true,
-		CRDs:                  []*apiextv1.CustomResourceDefinition{externalArtifactStubCRD()},
-		WebhookInstallOptions: envtest.WebhookInstallOptions{
+	cp := testenv.Start(t, testenv.Options{
+		CRDDirectoryPaths: []string{crdDir},
+		CRDs:              []*apiextv1.CustomResourceDefinition{externalArtifactStubCRD()},
+		WebhookInstallOptions: testenv.WebhookInstallOptions{
 			ValidatingWebhooks: []*admissionregv1.ValidatingWebhookConfiguration{webhookConfig},
 		},
-	}
-	cfg, err := env.Start()
-	if err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
+	})
 
-	c, err := client.New(cfg, client.Options{Scheme: envtestScheme(t)})
+	c, err := client.New(cp.Config, client.Options{Scheme: envtestScheme(t)})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}
 
 	// Boot a webhook-only manager bound to the host/port/certs envtest
 	// allocated for us.
-	whOpts := env.WebhookInstallOptions
+	whOpts := cp.WebhookInstallOptions
 	if whOpts.LocalServingPort == 0 || whOpts.LocalServingCertDir == "" {
 		t.Fatalf("envtest did not allocate webhook serving slot: %+v", whOpts)
 	}
@@ -102,7 +92,7 @@ func TestEnvtest_Webhook_AdmissionRejectsExtVarConflict(t *testing.T) {
 			t.Fatalf("envtest cert %s missing: %v", file, err)
 		}
 	}
-	stopMgr, mgrDone := startValidatorManager(t, cfg, whOpts)
+	stopMgr, mgrDone := startValidatorManager(t, cp.Config, whOpts)
 	defer func() {
 		stopMgr()
 		select {
@@ -170,7 +160,7 @@ func TestEnvtest_Webhook_AdmissionRejectsExtVarConflict(t *testing.T) {
 // purpose is to serve the validating webhook. No reconciler is wired — the
 // envtest tests that need reconcile use the direct-Reconcile helpers in
 // envtest_reconcile_test.go.
-func startValidatorManager(t *testing.T, restCfg *rest.Config, whOpts envtest.WebhookInstallOptions) (context.CancelFunc, <-chan error) {
+func startValidatorManager(t *testing.T, restCfg *rest.Config, whOpts testenv.WebhookInstallOptions) (context.CancelFunc, <-chan error) {
 	t.Helper()
 	opCfg := Config{
 		EnableWebhook:  true,
