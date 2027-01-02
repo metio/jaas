@@ -34,6 +34,8 @@ golangci-lint is not used. The tools below run directly, both in CI and locally 
 
 `.github/workflows/verify.yml` fans out into one job per concern. A failure points straight at the offending gate. CI installs each tool fresh via `go run <tool>@latest`; the dev shell pre-installs the same tools at the same versions, so local and CI runs agree.
 
+The Go pipeline (build, tests, static analysis, `govulncheck`, `arch-go`) runs once per change, in the merge queue. On a pull request it is skipped, and the remaining jobs run. Run the Go tools locally before you push: a Go failure otherwise shows up only once the change is queued for merging, and takes it out of the queue.
+
 | Job | What it runs |
 |-----|--------------|
 | `test` | `go build ./...` then `go test -v -race -shuffle=on -coverprofile=cover.out ./...` |
