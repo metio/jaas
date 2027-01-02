@@ -9,13 +9,13 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
-	"os"
 	"testing"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/metio/jaas/internal/testenv"
 )
 
 // TestEnvtest_SelfSignedFlow_PatchesVWCEndToEnd boots a real envtest
@@ -24,18 +24,9 @@ import (
 // Catches the integration gaps a fakeVWCClient hides: optimistic-
 // concurrency Update semantics, RBAC if we ever scope it differently, etc.
 func TestEnvtest_SelfSignedFlow_PatchesVWCEndToEnd(t *testing.T) {
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available — KUBEBUILDER_ASSETS unset")
-	}
+	cp := testenv.Start(t, testenv.Options{})
 
-	env := &envtest.Environment{}
-	cfg, err := env.Start()
-	if err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
-
-	clientset, err := kubernetes.NewForConfig(cfg)
+	clientset, err := kubernetes.NewForConfig(cp.Config)
 	if err != nil {
 		t.Fatalf("clientset: %v", err)
 	}
@@ -134,18 +125,9 @@ func TestEnvtest_SelfSignedFlow_PatchesVWCEndToEnd(t *testing.T) {
 // "produce different bytes" — this test pins that the patcher writes
 // those different bytes through to the apiserver, not just to the fake.
 func TestEnvtest_SelfSignedFlow_RotateRePatchesVWC(t *testing.T) {
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available — KUBEBUILDER_ASSETS unset")
-	}
+	cp := testenv.Start(t, testenv.Options{})
 
-	env := &envtest.Environment{}
-	cfg, err := env.Start()
-	if err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
-
-	clientset, err := kubernetes.NewForConfig(cfg)
+	clientset, err := kubernetes.NewForConfig(cp.Config)
 	if err != nil {
 		t.Fatalf("clientset: %v", err)
 	}

@@ -7,7 +7,6 @@ package mcp
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"testing"
@@ -15,9 +14,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	jaasv1 "github.com/metio/jaas/api/v1"
+	"github.com/metio/jaas/internal/testenv"
 )
 
 // envtestClient boots a real kube-apiserver + etcd with the jaas CRDs installed
@@ -25,27 +24,19 @@ import (
 // (no asset bundle), matching the operator package's envtest convention.
 func envtestClient(t *testing.T) client.Client {
 	t.Helper()
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available (set KUBEBUILDER_ASSETS or run inside the dev shell)")
-	}
 	_, here, _, ok := goruntime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate test file via runtime.Caller")
 	}
 	crdDir := filepath.Join(filepath.Dir(here), "..", "..", "config", "crd", "bases")
 
-	env := &envtest.Environment{CRDDirectoryPaths: []string{crdDir}, ErrorIfCRDPathMissing: true}
-	cfg, err := env.Start()
-	if err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
+	cp := testenv.Start(t, testenv.Options{CRDDirectoryPaths: []string{crdDir}})
 
 	scheme := runtime.NewScheme()
 	if err := jaasv1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add scheme: %v", err)
 	}
-	c, err := client.New(cfg, client.Options{Scheme: scheme})
+	c, err := client.New(cp.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatalf("client.New: %v", err)
 	}

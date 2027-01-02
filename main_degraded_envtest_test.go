@@ -18,7 +18,8 @@ import (
 	"time"
 
 	"k8s.io/client-go/tools/clientcmd"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
+
+	"github.com/metio/jaas/internal/testenv"
 )
 
 // apiserverGate is a TCP proxy in front of the envtest apiserver whose
@@ -107,28 +108,8 @@ func (g *apiserverGate) addr() string { return g.listener.Addr().String() }
 // through the returned gate.
 func envtestGatedSetup(t *testing.T) (kubeconfigPath string, gate *apiserverGate) {
 	t.Helper()
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("envtest assets not available (set KUBEBUILDER_ASSETS or run inside the dev shell)")
-	}
-
-	env := &envtest.Environment{
-		CRDDirectoryPaths:     []string{mainCRDDir(t)},
-		ErrorIfCRDPathMissing: true,
-	}
-	if _, err := env.Start(); err != nil {
-		t.Fatalf("envtest start: %v", err)
-	}
-	t.Cleanup(func() { _ = env.Stop() })
-
-	user, err := env.AddUser(envtest.User{Name: "admin", Groups: []string{"system:masters"}}, nil)
-	if err != nil {
-		t.Fatalf("envtest AddUser: %v", err)
-	}
-	raw, err := user.KubeConfig()
-	if err != nil {
-		t.Fatalf("envtest KubeConfig: %v", err)
-	}
-	cfg, err := clientcmd.Load(raw)
+	cp := testenv.Start(t, testenv.Options{CRDDirectoryPaths: []string{mainCRDDir(t)}})
+	cfg, err := clientcmd.Load(cp.KubeConfig)
 	if err != nil {
 		t.Fatalf("parse kubeconfig: %v", err)
 	}
